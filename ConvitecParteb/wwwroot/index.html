@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ConviTEC · Rutas</title><link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <header><div class="marca">C<span>·</span></div><div><strong>ConviTEC</strong><small>Panel de rutas</small></div><label>Sede activa <select id="origen"></select></label></header>
+  <nav><a class="activa" href="#rutas">Rutas</a><a href="#recorrido">Recorrido</a><span>Parte B · Grafos y frontend</span></nav>
+  <main>
+    <section class="intro"><div><p class="eyebrow">DISTRIBUCIÓN</p><h1>Planificador de entregas</h1><p>Consulta el camino más corto y organiza las entregas de la sede.</p></div><div class="badge">● Sistema listo</div></section>
+    <section class="grid" id="rutas">
+      <article class="card"><div class="card-title"><div><p class="eyebrow">DIJKSTRA</p><h2>Consultar camino</h2></div><span class="icon">↗</span></div><label>Destino<select id="destino"></select></label><button id="consultar">Calcular camino</button><div id="resultado" class="resultado muted">Selecciona un destino para consultar la ruta.</div></article>
+      <article class="card"><div class="card-title"><div><p class="eyebrow">ENTREGAS</p><h2>Recorrido de ejemplo</h2></div><span class="icon">⌖</span></div><p class="help">Ejemplo para San José con paradas en Cartago, Limón y Heredia.</p><button class="secundario" id="demo">Ver recorrido</button><div id="recorrido" class="resultado muted">El recorrido se recalcula después de cada entrega.</div></article>
+    </section>
+    <section class="card note"><div class="card-title"><div><p class="eyebrow">REGLA DE SELECCIÓN</p><h2>Cómo se elige la siguiente entrega</h2></div></div><p>Se escoge el destino alcanzable con menor tiempo desde la ubicación actual. Si hay empate, gana el que aparece primero en el grafo. Los pedidos al mismo destino se agrupan en una visita.</p></section>
+    <footer>ConviTEC <span>·</span> Módulo de grafos y rutas</footer>
+  </main><script src="/app.js"></script>
+</body></html>
