@@ -1,0 +1,59 @@
+{
+  "codigo": "LIB",
+  "nombre": "Liberia",
+  "provincia": "Guanacaste",
+  "verticeGrafo": "Liberia (Sede)",
+  "puertoApi": 5083,
+  "urlPublica": "http://localhost:5083",
+  "rabbit": {
+    "host": "localhost",
+    "puerto": 5672,
+    "usuario": "guest",
+    "clave": "guest",
+    "exchange": "convitec",
+    "prefetch": 1
+  },
+  "datos": {
+    "directorio": "datos/LIB",
+    "archivoRutas": "config/rutas/rutas.json",
+    "formatoRutas": "lista"
+  },
+  "operacion": {
+    "timeoutReservaSegundos": 30,
+    "ttlReservaSegundos": 60,
+    "horaSalidaManana": 11,
+    "horaSalidaTarde": 15,
+    "minutoSalida": 0,
+    "minutosRetencionDeduplicacion": 1440
+  },
+  "sedesConocidas": [
+    {
+      "codigo": "SJO",
+      "nombre": "San José",
+      "provincia": "San José",
+      "verticeGrafo": "San José (Sede)",
+      "urlApi": "http://localhost:5081"
+    },
+    {
+      "codigo": "ALA",
+      "nombre": "Alajuela",
+      "provincia": "Alajuela",
+      "verticeGrafo": "Alajuela (Sede)",
+      "urlApi": "http://localhost:5082"
+    },
+    {
+      "codigo": "LIB",
+      "nombre": "Liberia",
+      "provincia": "Guanacaste",
+      "verticeGrafo": "Liberia (Sede)",
+      "urlApi": "http://localhost:5083"
+    },
+    {
+      "codigo": "LIM",
+      "nombre": "Limón",
+      "provincia": "Limón",
+      "verticeGrafo": "Limón (Sede)",
+      "urlApi": "http://localhost:5084"
+    }
+  ]
+}
