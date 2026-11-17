@@ -1,0 +1,16 @@
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\bin\Debug\net8.0\Persistencia.deps.json
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\bin\Debug\net8.0\Persistencia.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\bin\Debug\net8.0\Persistencia.pdb
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\bin\Debug\net8.0\Nucleo.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\bin\Debug\net8.0\Nucleo.pdb
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.csproj.AssemblyReference.cache
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.AssemblyInfoInputs.cache
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.AssemblyInfo.cs
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.csproj.CoreCompileInputs.cache
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.sourcelink.json
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persiste.7F7D6998.Up2Date
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\refint\Persistencia.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\Persistencia.pdb
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Persistencia\obj\Debug\net8.0\ref\Persistencia.dll

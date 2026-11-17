@@ -1,0 +1,12 @@
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\bin\Debug\net8.0\Nucleo.deps.json
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\bin\Debug\net8.0\Nucleo.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\bin\Debug\net8.0\Nucleo.pdb
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.AssemblyInfoInputs.cache
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.AssemblyInfo.cs
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.csproj.CoreCompileInputs.cache
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.sourcelink.json
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\refint\Nucleo.dll
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\Nucleo.pdb
+C:\Users\melmo\OneDrive\Documentos\Proyecto\Proyecto_ConviTEC\src\Nucleo\obj\Debug\net8.0\ref\Nucleo.dll
