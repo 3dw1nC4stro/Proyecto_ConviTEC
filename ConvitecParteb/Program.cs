@@ -4,7 +4,23 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 string archivoRutas = Path.Combine(AppContext.BaseDirectory, "rutas.json");
-if (!File.Exists(archivoRutas)) archivoRutas = Path.Combine(Directory.GetCurrentDirectory(), "rutas.json");
+if (!File.Exists(archivoRutas))
+{
+    archivoRutas = Path.Combine(Directory.GetCurrentDirectory(), "rutas.json");
+}
+
+string archivoConfiguracion = Environment.GetEnvironmentVariable("CONVITEC_CONFIG") ?? "";
+if (string.IsNullOrWhiteSpace(archivoConfiguracion))
+{
+    archivoConfiguracion = Path.Combine(AppContext.BaseDirectory, "config", "sedes.json");
+}
+
+if (!File.Exists(archivoConfiguracion))
+{
+    archivoConfiguracion = Path.Combine(Directory.GetCurrentDirectory(), "config", "sedes.json");
+}
+
+ConfiguracionSedes configuracionSedes = ConfiguracionSedes.CargarDesdeArchivo(archivoConfiguracion);
 Lista<Ruta> rutas = new LectorRutasSelector().Leer(archivoRutas);
 Lista<Ubicacion> ubicaciones = new Lista<Ubicacion>();
 for (int i = 0; i < rutas.Cantidad; i++)
@@ -16,7 +32,16 @@ Ubicacion[] arregloUbicaciones = new Ubicacion[ubicaciones.Cantidad];
 for (int i = 0; i < arregloUbicaciones.Length; i++) arregloUbicaciones[i] = ubicaciones.Obtener(i);
 GrafoMatriz grafo = new GrafoMatriz(arregloUbicaciones, rutas);
 
-MotorRutas motor = new MotorRutas(grafo, ["Liberia"]);
+string[] verticesSedes = configuracionSedes.ObtenerVerticesSedes();
+for (int i = 0; i < verticesSedes.Length; i++)
+{
+    if (grafo.IndiceDe(verticesSedes[i]) < 0)
+    {
+        throw new InvalidDataException("La sede configurada '" + verticesSedes[i] + "' no aparece en rutas.json.");
+    }
+}
+
+MotorRutas motor = new MotorRutas(grafo, verticesSedes);
 
 app.MapGet("/api/rutas/ubicaciones", () =>
 {
@@ -37,6 +62,21 @@ app.MapGet("/api/rutas/camino", (string origen, string destino) =>
     }
     catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
 });
+app.MapGet("/api/rutas/validar", (string origen, string destino) =>
+{
+    try
+    {
+        bool valida = motor.ValidarRuta(origen, destino);
+        string mensaje = valida
+            ? "El destino es válido para entrega."
+            : "No se acepta la entrega: el destino es una sede, no existe o no es alcanzable.";
+        return Results.Ok(new { origen, destino, valida, mensaje });
+    }
+    catch (ArgumentException error)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+});
 app.MapPost("/api/rutas/recorrido", (SolicitudRecorrido solicitud) =>
 {
     try { return Results.Ok(motor.CalcularRecorrido(solicitud.Origen, solicitud.Entregas)); }
@@ -44,7 +84,7 @@ app.MapPost("/api/rutas/recorrido", (SolicitudRecorrido solicitud) =>
 });
 app.MapGet("/api/rutas/demo", () => new
 {
-    sede = "San Jos\u00E9",
+    sede = configuracionSedes.VerticeSedeActual,
     entregas = new[] { new SolicitudEntrega("P-001", "Cartago"), new SolicitudEntrega("P-002", "Lim\u00F3n"), new SolicitudEntrega("P-003", "Heredia") }
 });
 app.Run();

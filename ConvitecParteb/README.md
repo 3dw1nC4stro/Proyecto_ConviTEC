@@ -1,30 +1,29 @@
-# ConviTEC — Parte B: grafos, rutas y frontend
+# Parte B: grafos y rutas
 
-## Ejecutar
+## Ejecutar la aplicación
 
-Requiere .NET 10. Desde la carpeta `ConvitecParteb`:
+Desde la carpeta `ConvitecParteb`, ejecute:
 
 ```powershell
 dotnet run
 ```
 
-Abra la dirección local que imprime ASP.NET. La interfaz estática consulta el backend en `/api/rutas`. El archivo `ConvitecParteb/rutas.json` contiene la tabla del enunciado.
+La aplicación lee las conexiones de `rutas.json` y muestra la página web local indicada en la terminal.
 
-## Módulo de rutas
+## Configuración de sedes
 
-- `ILectorRutas` permite leer la lista del enunciado o la matriz JSON `{ "vertices": [...], "matriz": [[...]] }`. En ambos formatos, cero significa que no hay conexión.
-- `GrafoMatriz` representa las rutas bidireccionales con una matriz de adyacencia.
-- `MotorRutas` ejecuta Dijkstra con arreglos en O(V²), y recalcula desde cada parada al formar el recorrido voraz.
-- Los empates de destino se resuelven con el menor índice de vértice; los pedidos del mismo destino se agrupan.
-- Se normaliza el sufijo ` (Sede)`. Las sedes que no admiten entregas se pasan a `MotorRutas` desde configuración.
-- Las aristas duplicadas en cualquier dirección se consolidan conservando el menor tiempo.
+Las cuatro sedes y sus vértices se leen de `config/sedes.json`, en el arreglo `sedesConocidas`. Cada elemento debe incluir `verticeGrafo`. La sede activa para la demostración se indica con `verticeGrafo` en la raíz del archivo.
 
-La estrategia voraz selecciona el destino más cercano en cada paso. Es simple y cumple el procedimiento del enunciado, pero no garantiza que la suma total del recorrido sea la mínima posible: una elección local puede dejar un orden global más largo.
+Para usar directamente el archivo de configuración de C, defina la variable de entorno `CONVITEC_CONFIG` con la ruta del JSON. El lector utiliza la propiedad `sedesConocidas` que comparte ese formato. Así, el código no fija Liberia ni los códigos de las sedes.
 
-## Rutas HTTP
+Los vértices configurados como sedes no se aceptan como destinos de entrega. `MotorRutas.ValidarRuta` devuelve falso si el destino es una sede, no existe o no se puede alcanzar.
 
-- `GET /api/rutas/ubicaciones`
-- `GET /api/rutas/camino?origen=San%20Jos%C3%A9&destino=Lim%C3%B3n`
-- `POST /api/rutas/recorrido` con `{ "origen": "San José", "entregas": [{ "idPedido": "P-1", "destino": "Cartago" }] }`
+## Ejecutar pruebas
 
-El frontend actual es una demostración enfocada en consultas de rutas. El proyecto original está vacío y no incluye las estructuras de A ni la configuración de C; por eso se utiliza una lista propia pequeña como adaptador temporal y la sede que no acepta destinos se configura en `Program.cs`.
+Desde la raíz del repositorio, ejecute:
+
+```powershell
+dotnet test ConvitecParteb.Pruebas/ConvitecParteb.Pruebas.csproj
+```
+
+Las pruebas cubren las distancias de ejemplo, destinos de sede, destinos inalcanzables, grafo vacío, origen inválido, lectura de matriz y agrupamiento de varios pedidos en una parada.

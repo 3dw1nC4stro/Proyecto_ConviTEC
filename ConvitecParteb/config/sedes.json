@@ -1,0 +1,9 @@
+{
+  "verticeGrafo": "San José",
+  "sedesConocidas": [
+    { "codigo": "LIB", "nombre": "Liberia", "verticeGrafo": "Liberia" },
+    { "codigo": "ALA", "nombre": "Alajuela", "verticeGrafo": "Alajuela" },
+    { "codigo": "SJO", "nombre": "San José", "verticeGrafo": "San José" },
+    { "codigo": "LIM", "nombre": "Limón", "verticeGrafo": "Limón" }
+  ]
+}
