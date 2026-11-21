@@ -30,15 +30,10 @@ public static class ConstructorSede
             opciones.TimestampFormat = "HH:mm:ss ";
         });
         constructor.Logging.SetMinimumLevel(LogLevel.Information);
-
         constructor.WebHost.UseUrls($"http://localhost:{configuracion.PuertoApi}");
-
         constructor.Services.AddSingleton(configuracion);
         constructor.Services.AddSingleton<SedeConviTEC>();
-        // Detiene la sede cuando el servidor se cierra con Ctrl+C o al terminar la aplicación:
-        // así se liberan los canales de RabbitMQ y se guarda el estado final.
         constructor.Services.AddSingleton<IHostedService, CierreOrdenadoSede>();
-
         constructor.Services.AddControllers();
         constructor.Services.AddEndpointsApiExplorer();
         constructor.Services.AddSwaggerGen(opciones =>
@@ -61,13 +56,16 @@ public static class ConstructorSede
 
         WebApplication aplicacion = constructor.Build();
         SedeConviTEC sede = aplicacion.Services.GetRequiredService<SedeConviTEC>();
-
         ILogger registro = aplicacion.Services.GetRequiredService<ILoggerFactory>().CreateLogger("ConviTEC.Arranque");
         registro.LogInformation("Configuración cargada: {Descripcion}", configuracion.Describir());
 
         try
         {
             AsegurarDirectorios(configuracion, registro);
+            sede.UsarRepositorioSede(new Persistencia.RegistroProcesadosArchivo(
+                configuracion.RutaDatos("mensajesProcesados.json"),
+                sede.Serializador,
+                registro: (nivel, texto) => registro.LogInformation("{Nivel}: {Texto}", nivel, texto)));
 
             string[] avisosRutas = sede.ValidarRutas();
             for (int i = 0; i < avisosRutas.Length; i++)
@@ -120,9 +118,6 @@ public static class ConstructorSede
         return 0;
     }
 
-    /// Revisa lo que la sede necesita para hablar con las demás y lo informa ANTES de conectar, para que un
-    /// error de configuración se vea como advertencia clara y no como un fallo de socket.
-    /// No detiene el arranque: la sede debe poder vender sin broker.
     private static void VerificarMensajeria(ConfiguracionSede configuracion, ILogger registro)
     {
         if (string.IsNullOrWhiteSpace(configuracion.Rabbit.Host))
@@ -149,7 +144,6 @@ public static class ConstructorSede
             configuracion.Rabbit.ToString(), configuracion.Rabbit.NombreExchange, configuracion.NombreCola,
             configuracion.Prefetch, configuracion.TimeoutReservaSegundos);
     }
-
     private static void AsegurarDirectorios(ConfiguracionSede configuracion, ILogger registro)
     {
         if (!Directory.Exists(configuracion.RutaDirectorioDatos))
@@ -160,9 +154,6 @@ public static class ConstructorSede
     }
 }
 
-/// Servicio de host que cierra la sede cuando la aplicación se detiene (Ctrl+C, cierre de la ventana o
-/// fin del proceso de depuración). Sin esto, los canales de RabbitMQ quedarían abiertos hasta que el
-/// broker notara el corte y la cola tardaría en liberar los mensajes sin confirmar.
 public sealed class CierreOrdenadoSede : IHostedService
 {
     private readonly SedeConviTEC _sede;

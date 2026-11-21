@@ -27,14 +27,12 @@ public sealed class SedeConviTEC : IAsyncDisposable
     private readonly ServiciosSede _servicios;
     private readonly FabricaMensajes _fabrica;
     private IRegistroProcesados? _registroProcesados;
-
     private IReloj _reloj;
     private volatile EstadoSede _estado = EstadoSede.Iniciando;
     private bool _iniciada;
     private int _disparosProcesados;
     private int _mensajesProcesados;
     private int _peticionesProcesadas;
-
     public SedeConviTEC(ConfiguracionSede configuracion, ILogger<SedeConviTEC> registro)
     {
         _configuracion = configuracion ?? throw new ArgumentNullException(nameof(configuracion));
@@ -50,7 +48,7 @@ public sealed class SedeConviTEC : IAsyncDisposable
             nombre: "estado",
             registro: Registrar);
 
-        _servicios = new ServiciosSede(configuracion, MapaTipos, Serializador, Registrar);
+        _servicios = new ServiciosSede(configuracion, MapaTipos, Serializador, Registrar, _candado);
         _fabrica = new FabricaMensajes(configuracion.Codigo, new RelojDeSede(this));
         _programador = new ProgramadorTareas(() => _reloj, EjecutarTareaProgramada, Registrar);
     }
@@ -64,7 +62,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
     public MapaTiposJson MapaTipos { get; }
     public ISerializadorJson Serializador { get; }
     public EstadoSede Estado => _estado;
-
     public void UsarReloj(IReloj reloj)
     {
         if (reloj is null)
@@ -82,6 +79,7 @@ public sealed class SedeConviTEC : IAsyncDisposable
             _reloj = reloj;
         }
     }
+
     public void UsarRepositorioSede(IRegistroProcesados registroProcesados)
     {
         lock (_candado)
@@ -240,6 +238,7 @@ public sealed class SedeConviTEC : IAsyncDisposable
             GuardarEstado();
         }
     }
+    
     public string[] ValidarRutas()
     {
         string[] avisos = new string[3];
@@ -262,7 +261,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
         Array.Copy(avisos, resultado, cantidad);
         return resultado;
     }
-
     public EstadoSedeResumen ObtenerResumen()
     {
         lock (_candado)
@@ -362,11 +360,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
         }
     }
 }
-/// <summary>
-/// Vista de <see cref="IReloj"/> que siempre devuelve el reloj vigente de la sede. La fábrica de mensajes
-/// se construye una sola vez, pero la sede puede cambiar de reloj antes de arrancar
-/// (<see cref="SedeConviTEC.UsarReloj"/>): con este puente los mensajes usan siempre el reloj actual.
-/// </summary>
 internal sealed class RelojDeSede : IReloj
 {
     private readonly SedeConviTEC _sede;
@@ -377,9 +370,7 @@ internal sealed class RelojDeSede : IReloj
     }
 
     public DateTime AhoraUtc => _sede.Reloj.AhoraUtc;
-
     public TimeZoneInfo ZonaHoraria => _sede.Reloj.ZonaHoraria;
-
     public DateTime AhoraLocal => _sede.Reloj.AhoraLocal;
 }
 
@@ -391,7 +382,6 @@ public sealed class EstadoOperacionSede : IIdentificablePersistido
     public int MensajesProcesados { get; set; }
     public int PeticionesProcesadas { get; set; }
     public int DisparosProcesados { get; set; }
-
     public string ClavePersistida => Sede;
 }
 

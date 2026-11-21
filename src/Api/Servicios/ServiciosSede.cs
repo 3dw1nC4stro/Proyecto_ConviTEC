@@ -12,19 +12,21 @@ public sealed class ServiciosSede : IAsyncDisposable
     private readonly IMapaTiposJson _mapaTipos;
     private readonly ISerializadorJson _serializador;
     private readonly Action<string, string?> _registro;
+    private readonly object? _candadoSede;
     private GestorMensajes? _mensajes;
     private bool _desechado;
-
     public ServiciosSede(
         ConfiguracionSede configuracion,
         IMapaTiposJson mapaTipos,
         ISerializadorJson serializador,
-        Action<string, string?> registro)
+        Action<string, string?> registro,
+        object? candadoSede = null)
     {
         _configuracion = configuracion ?? throw new ArgumentNullException(nameof(configuracion));
         _mapaTipos = mapaTipos ?? throw new ArgumentNullException(nameof(mapaTipos));
         _serializador = serializador ?? throw new ArgumentNullException(nameof(serializador));
         _registro = registro ?? throw new ArgumentNullException(nameof(registro));
+        _candadoSede = candadoSede;
         Manejadores = new ManejadoresSede(registro);
     }
     public Action? CargarRepositoriosDelegado { get; set; }
@@ -34,19 +36,16 @@ public sealed class ServiciosSede : IAsyncDisposable
     public GestorMensajes? Mensajes => _mensajes;
     public bool MensajeriaConectada => _mensajes is not null && _mensajes.Conectado;
     public RegistroDeduplicacion? Deduplicacion => _mensajes?.Deduplicacion;
-
     internal void CargarRepositorios()
     {
         _registro("INFO", $"[{_configuracion.Codigo}] Cargando repositorios desde '{_configuracion.RutaDirectorioDatos}'.");
         CargarRepositoriosDelegado?.Invoke();
     }
-
     internal void ConstruirEstructuras()
     {
         _registro("INFO", $"[{_configuracion.Codigo}] Construyendo estructuras en memoria.");
         ConstruirEstructurasDelegado?.Invoke();
     }
-
     internal async Task ConectarMensajeriaAsync(IReloj reloj, IRegistroProcesados? registroProcesados)
     {
         _registro("INFO", string.Format(
@@ -62,7 +61,8 @@ public sealed class ServiciosSede : IAsyncDisposable
             deduplicacion,
             tabla,
             reloj,
-            _registro)
+            _registro,
+            _candadoSede)
         {
             TimeoutReserva = TimeSpan.FromSeconds(_configuracion.TimeoutReservaSegundos)
         };
@@ -75,7 +75,6 @@ public sealed class ServiciosSede : IAsyncDisposable
             _registro("INFO", $"[{_configuracion.Codigo}] Conexión de mensajería establecida.");
         }
     }
-
     internal async Task PublicarSolicitudSincronizacionAsync()
     {
         _registro("INFO", $"[{_configuracion.Codigo}] Publicando SolicitudSincronizacion a las sedes conocidas.");
@@ -100,7 +99,6 @@ public sealed class ServiciosSede : IAsyncDisposable
 
         await _mensajes.PublicarAsync(solicitud).ConfigureAwait(false);
     }
-
     internal void DetenerMensajeria()
     {
         GestorMensajes? gestor = _mensajes;
@@ -119,7 +117,6 @@ public sealed class ServiciosSede : IAsyncDisposable
             _registro("ADVERTENCIA", $"[{_configuracion.Codigo}] Error al cerrar la mensajería: {ex.Message}");
         }
     }
-
     public async ValueTask DisposeAsync()
     {
         if (_desechado)

@@ -13,10 +13,10 @@ public sealed class GestorMensajes : IAsyncDisposable
     private readonly Action<string, string?> _registro;
     private readonly IReloj _reloj;
     private readonly string _codigoSede;
+    private readonly object _candadoSede;
     private ReservaPendiente?[] _reservasPendientes = new ReservaPendiente?[0];
     private int _cantidadReservas;
     private readonly object _candadoReservas = new object();
-
     private int _recibidos;
     private int _aplicados;
     private int _duplicados;
@@ -28,7 +28,6 @@ public sealed class GestorMensajes : IAsyncDisposable
     private int _timeouts;
     private bool _conectado;
     private bool _desechado;
-
     public GestorMensajes(
         string codigoSede,
         IMensajero mensajero,
@@ -36,7 +35,8 @@ public sealed class GestorMensajes : IAsyncDisposable
         RegistroDeduplicacion deduplicacion,
         RegistroManejadores manejadores,
         IReloj reloj,
-        Action<string, string?> registro)
+        Action<string, string?> registro,
+        object? candadoSede = null)
     {
         _codigoSede = string.IsNullOrWhiteSpace(codigoSede) ? string.Empty : codigoSede.Trim().ToUpperInvariant();
         _mensajero = mensajero ?? throw new ArgumentNullException(nameof(mensajero));
@@ -45,8 +45,8 @@ public sealed class GestorMensajes : IAsyncDisposable
         _manejadores = manejadores ?? throw new ArgumentNullException(nameof(manejadores));
         _reloj = reloj ?? throw new ArgumentNullException(nameof(reloj));
         _registro = registro ?? throw new ArgumentNullException(nameof(registro));
+        _candadoSede = candadoSede ?? new object();
     }
-
     public string CodigoSede => _codigoSede;
     public bool Conectado => _conectado && _mensajero.Conectado;
     public RegistroManejadores Manejadores => _manejadores;
@@ -71,7 +71,6 @@ public sealed class GestorMensajes : IAsyncDisposable
         }
     }
 
-    /// Procesa una entrega del broker. 
     public async Task ProcesarEntregaAsync(EntregaRecibida entrega)
     {
         if (entrega is null)
@@ -141,7 +140,11 @@ public sealed class GestorMensajes : IAsyncDisposable
         try
         {
             ContextoMensaje contexto = new ContextoMensaje(_codigoSede, tipoConcreto, entrega.Reentregado, _reloj.AhoraUtc);
-            aplicado = manejador(mensaje, contexto);
+            // Aplicar el mensaje bajo el candado de la sede: el manejador modifica inventario/catálogo
+            lock (_candadoSede)
+            {
+                aplicado = manejador(mensaje, contexto);
+            }
         }
         catch (Exception ex)
         {
@@ -155,15 +158,12 @@ public sealed class GestorMensajes : IAsyncDisposable
             await RechazarAsync(entrega).ConfigureAwait(false);
             return;
         }
-
         _deduplicacion.RegistrarProcesado(id);
         Interlocked.Increment(ref _aplicados);
         _registro("INFO", $"[{_codigoSede}] Aplicado {tipoConcreto} de {sedeOrigen} (id={Identificar(mensaje)}).");
         await ConfirmarAsync(entrega).ConfigureAwait(false);
     }
 
-    /// Publica un mensaje. Dirigido si tiene <c>SedeDestino</c>; difusión si está vacío.
-    /// Devuelve false cuando no hay conexión (modo autónomo) y el mensaje se omite.
     public async Task<bool> PublicarAsync(Mensaje mensaje, CancellationToken cancelacion = default)
     {
         if (mensaje is null)
@@ -187,7 +187,6 @@ public sealed class GestorMensajes : IAsyncDisposable
         }
         mensaje.SedeOrigen = _codigoSede;
         string texto = _serializador.Serializar(mensaje);
-
         if (!Conectado)
         {
             Interlocked.Increment(ref _omitidos);
@@ -206,6 +205,7 @@ public sealed class GestorMensajes : IAsyncDisposable
             {
                 await _mensajero.PublicarParaSedeAsync(mensaje.SedeDestino, texto, cancelacion).ConfigureAwait(false);
             }
+
             Interlocked.Increment(ref _publicados);
             _registro("INFO",
                 $"[{_codigoSede}] Publicado {RegistroMensajes.NombreTipo(mensaje)} id={mensaje.IdMensaje} " +
@@ -219,22 +219,22 @@ public sealed class GestorMensajes : IAsyncDisposable
             return false;
         }
     }
-    /// Publica un mensaje de forma síncrona 
+
+    /// Publica un mensaje de forma síncrona (para los controladores HTTP, que ya están en un hilo libre).
     public bool Publicar(Mensaje mensaje)
     {
         return PublicarAsync(mensaje).GetAwaiter().GetResult();
     }
 
-    ///identificador de mensaje único y legible (sede + marca de tiempo + secuencia)
+    /// Genera un identificador de mensaje único y legible (sede + marca de tiempo + secuencia)
     public string NuevoIdMensaje()
     {
         long secuencia = Interlocked.Increment(ref _secuenciaId);
         return _codigoSede + "-" + _reloj.AhoraUtc.ToString("yyyyMMddHHmmssfff") + "-" + secuencia.ToString("D4");
     }
-
     private long _secuenciaId;
+
     // Timeout de reservas
-    /// Abre el plazo de una solicitud de reserva emitida por esta sede
     public void RegistrarReservaPendiente(string idReserva, string idPedido, string sedeProveedora, DateTime emitidaUtc, int cantidad)
     {
         if (string.IsNullOrWhiteSpace(idReserva))
@@ -265,7 +265,7 @@ public sealed class GestorMensajes : IAsyncDisposable
             $"{ConvertirLocal(vence):HH:mm:ss} ({TimeoutReserva.TotalSeconds:0}s).");
     }
 
-    /// Cierra el plazo de una reserva (llegó respuesta, se liberó o se canceló el pedido)
+    ///Cierra el plazo de una reserva (llegó respuesta, se liberó o se canceló el pedido)
     public bool CerrarReservaPendiente(string idReserva)
     {
         if (string.IsNullOrWhiteSpace(idReserva))
@@ -293,7 +293,6 @@ public sealed class GestorMensajes : IAsyncDisposable
         }
     }
 
-    ///Reservas pendientes al momento de la consulta (copia defensiva para el controlador
     public ReservaPendiente[] ObtenerReservasPendientes()
     {
         ReservaPendiente[] pendientes;
@@ -307,7 +306,7 @@ public sealed class GestorMensajes : IAsyncDisposable
             }
         }
 
-        // Orden por vencimiento
+        // Orden por vencimiento 
         for (int i = 1; i < pendientes.Length; i++)
         {
             ReservaPendiente actual = pendientes[i];
@@ -324,7 +323,6 @@ public sealed class GestorMensajes : IAsyncDisposable
         return pendientes;
     }
 
-    /// Recorre las reservas pendientes y avisa cuáles vencieron. 
     public ReservaPendiente[] RevisarVencidas()
     {
         DateTime ahora = _reloj.AhoraUtc;
@@ -374,6 +372,7 @@ public sealed class GestorMensajes : IAsyncDisposable
 
         return vencidas;
     }
+
     public async Task VigilarReservasAsync(Action<ReservaPendiente[]> alVencer, TimeSpan? intervalo, CancellationToken cancelacion)
     {
         TimeSpan espera = intervalo ?? TimeSpan.FromSeconds(5);
@@ -418,7 +417,6 @@ public sealed class GestorMensajes : IAsyncDisposable
             TiposAtendidos = _manejadores.DescribirAtendidos()
         };
     }
-
     public async ValueTask DisposeAsync()
     {
         if (_desechado)
@@ -431,8 +429,6 @@ public sealed class GestorMensajes : IAsyncDisposable
 
         await _mensajero.DisposeAsync().ConfigureAwait(false);
     }
-
-    // Internos
     private async Task ConfirmarAsync(EntregaRecibida entrega)
     {
         try
@@ -456,7 +452,6 @@ public sealed class GestorMensajes : IAsyncDisposable
             _registro("ADVERTENCIA", $"[{_codigoSede}] No se pudo rechazar la entrega {entrega.EtiquetaEntrega}: {ex.Message}");
         }
     }
-
     private static string ElegirOrigen(Mensaje mensaje, EntregaRecibida entrega)
     {
         if (!string.IsNullOrWhiteSpace(mensaje.SedeOrigen))
@@ -468,12 +463,10 @@ public sealed class GestorMensajes : IAsyncDisposable
             ? string.Empty
             : entrega.CodigoSedeOrigen.Trim().ToUpperInvariant();
     }
-
     private static string Identificar(Mensaje mensaje)
     {
         return string.IsNullOrWhiteSpace(mensaje.IdMensaje) ? "sin id" : mensaje.IdMensaje;
     }
-
     private string DescribirAtendidos()
     {
         string[] tipos = _manejadores.DescribirAtendidos();
@@ -487,10 +480,10 @@ public sealed class GestorMensajes : IAsyncDisposable
         {
             texto += "; " + tipos[i];
         }
-
         return texto;
     }
 
+    /// Posición de una reserva pendiente o -1. Siempre se llama con el candado tomado
     private int IndiceReserva(string idReserva)
     {
         for (int i = 0; i < _cantidadReservas; i++)
@@ -504,7 +497,6 @@ public sealed class GestorMensajes : IAsyncDisposable
 
         return -1;
     }
-
     private void AsegurarCapacidadReservas(int adicionales)
     {
         int necesaria = _cantidadReservas + adicionales;
@@ -527,7 +519,6 @@ public sealed class GestorMensajes : IAsyncDisposable
 
         _reservasPendientes = ampliado;
     }
-
     private static string ResumirVencidas(ReservaPendiente[] vencidas)
     {
         string texto = string.Empty;
@@ -540,6 +531,7 @@ public sealed class GestorMensajes : IAsyncDisposable
 
             texto += vencidas[i].IdReserva + " (" + vencidas[i].SedeProveedora + ")";
         }
+
         return texto;
     }
 
@@ -563,19 +555,14 @@ public sealed class ReservaPendiente
     }
 
     public string IdReserva { get; }
-
     public string IdPedido { get; }
-
     public string SedeProveedora { get; }
-
     public DateTime EmitidaUtc { get; }
-
     public DateTime VenceUtc { get; }
-
     public int Cantidad { get; }
 }
 
-///Cifras de mensajería de la sede (las usa el endpoint de estado).
+///Cifras de mensajería de la sede (las usa el endpoint de estado)
 public sealed class ResumenMensajeria
 {
     public string Sede { get; set; } = string.Empty;
