@@ -1,0 +1,12 @@
+<Project>
+  <!-- Configuración común a todos los proyectos de ConviTEC. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <!-- Desactivado: evita que System.Linq quede disponible sin querer (requisitos 6 y 9). -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Product>ConviTEC</Product>
+  </PropertyGroup>
+</Project>

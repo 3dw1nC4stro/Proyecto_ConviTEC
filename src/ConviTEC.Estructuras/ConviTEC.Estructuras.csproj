@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- Permite que las pruebas lean miembros internal (ej. ListaArreglo.Capacidad, altura del AVL). -->
+    <InternalsVisibleTo Include="ConviTEC.Pruebas" />
+  </ItemGroup>
+
+</Project>
