@@ -1,0 +1,55 @@
+{
+  "codigo": "ALA",
+  "nombre": "Alajuela",
+  "provincia": "Alajuela",
+  "verticeGrafo": "Alajuela",
+  "puertoApi": 5002,
+  "rabbit": {
+    "host": "localhost",
+    "puerto": 5672,
+    "usuario": "guest",
+    "clave": "guest",
+    "exchange": "convitec",
+    "prefetch": 1
+  },
+  "datos": {
+    "directorio": "datos/ALA",
+    "archivoRutas": "config/rutas/rutas.json",
+    "formatoRutas": "lista"
+  },
+  "operacion": {
+    "timeoutReservaSegundos": 30,
+    "ttlReservaSegundos": 60,
+    "minutosRetencionDeduplicacion": 1440
+  },
+  "sedesConocidas": [
+    {
+      "codigo": "LIB",
+      "nombre": "Liberia",
+      "provincia": "Guanacaste",
+      "verticeGrafo": "Liberia",
+      "urlApi": "http://localhost:5001"
+    },
+    {
+      "codigo": "ALA",
+      "nombre": "Alajuela",
+      "provincia": "Alajuela",
+      "verticeGrafo": "Alajuela",
+      "urlApi": "http://localhost:5002"
+    },
+    {
+      "codigo": "SJO",
+      "nombre": "San José",
+      "provincia": "San José",
+      "verticeGrafo": "San José",
+      "urlApi": "http://localhost:5003"
+    },
+    {
+      "codigo": "LIM",
+      "nombre": "Limón",
+      "provincia": "Limón",
+      "verticeGrafo": "Limón",
+      "urlApi": "http://localhost:5004"
+    }
+  ]
+}
