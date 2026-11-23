@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ConviTEC · Sede</title><link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <header>
+    <div class="marca">C<span>·</span></div>
+    <div><strong>ConviTEC</strong><small id="nombre-sede">Cargando sede…</small></div>
+    <span id="estado-mensajeria" class="badge">● Conectando…</span>
+  </header>
+  <nav id="menu">
+    <a href="#inventario" data-seccion="inventario">Inventario local</a>
+    <a href="#catalogo" data-seccion="catalogo">Catálogo global</a>
+    <a href="#rutas" data-seccion="rutas">Rutas</a>
+    <a href="#reservas" data-seccion="reservas">Reservas</a>
+    <a href="#estado" data-seccion="estado">Estado</a>
+    <span>Pedidos y estadísticas: fase 2</span>
+  </nav>
+  <main>
+    <div id="aviso" class="aviso oculto"></div>
+
+    <!-- ===================== INVENTARIO LOCAL ===================== -->
+    <section data-panel="inventario">
+      <div class="intro"><div><p class="eyebrow">INVENTARIO</p><h1>Inventario local</h1><p>Productos de esta sede. Reservado: apartado para pedidos; disponible: lo que se puede ofrecer.</p></div></div>
+      <article class="card">
+        <div class="card-title"><div><p class="eyebrow">INCORPORAR UNIDADES</p><h2>Agregar al inventario</h2></div><span class="icon">＋</span></div>
+        <form id="form-unidades" class="fila-form">
+          <label>Producto<select id="unidades-producto" required></select></label>
+          <label>Cantidad<input id="unidades-cantidad" type="number" min="1" value="1" required></label>
+          <button type="submit">Agregar</button>
+        </form>
+      </article>
+      <article class="card espacio">
+        <table><thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th class="num">Precio</th><th class="num">Cantidad</th><th class="num">Reservado</th><th class="num">Disponible</th></tr></thead>
+        <tbody id="tabla-local"></tbody></table>
+      </article>
+    </section>
+
+    <!-- ===================== CATÁLOGO GLOBAL ===================== -->
+    <section data-panel="catalogo" class="oculto">
+      <div class="intro"><div><p class="eyebrow">CATÁLOGO</p><h1>Catálogo global</h1><p>Todos los productos de ConviTEC y su disponible en cada sede (se sincroniza por RabbitMQ).</p></div></div>
+      <article class="card">
+        <table><thead id="cabecera-global"></thead><tbody id="tabla-global"></tbody></table>
+      </article>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">NUEVO PRODUCTO</p><h2>Registrar producto</h2></div><span class="icon">✦</span></div>
+        <p class="help">El código se genera con el prefijo de esta sede y el producto se difunde a las demás.</p>
+        <form id="form-producto" class="fila-form">
+          <label>Nombre<input id="producto-nombre" required></label>
+          <label>Categoría<input id="producto-categoria" required></label>
+          <label>Precio (₡)<input id="producto-precio" type="number" min="1" step="any" required></label>
+          <label>Cantidad inicial<input id="producto-cantidad" type="number" min="0" value="0"></label>
+          <label class="ancho">Descripción<input id="producto-descripcion"></label>
+          <button type="submit">Registrar</button>
+        </form>
+      </article>
+    </section>
+
+    <!-- ===================== RUTAS (parte B) ===================== -->
+    <section data-panel="rutas" class="oculto">
+      <div class="intro"><div><p class="eyebrow">DISTRIBUCIÓN</p><h1>Planificador de entregas</h1><p>Camino más corto con Dijkstra y recorrido voraz desde la sede.</p></div></div>
+      <div class="grid">
+        <article class="card"><div class="card-title"><div><p class="eyebrow">DIJKSTRA</p><h2>Consultar camino</h2></div><span class="icon">↗</span></div>
+          <label>Origen<select id="origen"></select></label>
+          <label>Destino<select id="destino"></select></label>
+          <button id="consultar">Calcular camino</button>
+          <div id="resultado" class="resultado muted">Selecciona un destino para consultar la ruta.</div></article>
+        <article class="card"><div class="card-title"><div><p class="eyebrow">ENTREGAS</p><h2>Recorrido de ejemplo</h2></div><span class="icon">⌖</span></div>
+          <p class="help">Un pedido a cada ubicación que no es sede, saliendo de esta sede.</p>
+          <button class="secundario" id="demo">Ver recorrido</button>
+          <div id="recorrido" class="resultado muted">El recorrido se recalcula después de cada entrega.</div></article>
+      </div>
+      <section class="card note"><div class="card-title"><div><p class="eyebrow">REGLA DE SELECCIÓN</p><h2>Cómo se elige la siguiente entrega</h2></div></div>
+        <p>Se escoge el destino alcanzable con menor tiempo desde la ubicación actual. Si hay empate, gana el que aparece primero en el grafo. Los pedidos al mismo destino se agrupan en una visita y no se entrega en las sedes.</p></section>
+    </section>
+
+    <!-- ===================== RESERVAS ENTRE SEDES ===================== -->
+    <section data-panel="reservas" class="oculto">
+      <div class="intro"><div><p class="eyebrow">MENSAJERÍA</p><h1>Reservas entre sedes</h1><p>Prueba del protocolo de reservas. El registro completo de pedidos llega en la fase 2.</p></div></div>
+      <article class="card">
+        <div class="card-title"><div><p class="eyebrow">SOLICITUD</p><h2>Pedir una reserva a otra sede</h2></div><span class="icon">⇄</span></div>
+        <form id="form-reserva" class="fila-form">
+          <label>Sede proveedora<select id="reserva-sede" required></select></label>
+          <label>Producto<select id="reserva-producto" required></select></label>
+          <label>Cantidad<input id="reserva-cantidad" type="number" min="1" value="1" required></label>
+          <button type="submit">Solicitar</button>
+        </form>
+      </article>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">RESPUESTAS</p><h2>Respuestas recibidas</h2></div><button class="secundario" id="refrescar-reservas" type="button">Actualizar</button></div>
+        <table><thead><tr><th>Reserva</th><th>Sede</th><th>Resultado</th><th>Detalle</th><th></th></tr></thead>
+        <tbody id="tabla-respuestas"></tbody></table>
+      </article>
+    </section>
+
+    <!-- ===================== ESTADO ===================== -->
+    <section data-panel="estado" class="oculto">
+      <div class="intro"><div><p class="eyebrow">DIAGNÓSTICO</p><h1>Estado de la sede</h1><p>Conexión con RabbitMQ y contadores de mensajes.</p></div><button class="secundario" id="refrescar-estado">Actualizar</button></div>
+      <div class="grid">
+        <article class="card"><h2>Sede</h2><dl id="datos-sede" class="datos"></dl></article>
+        <article class="card"><h2>Mensajería</h2><dl id="datos-mensajeria" class="datos"></dl></article>
+      </div>
+    </section>
+
+    <footer>ConviTEC <span>·</span> Inventario distribuido y sistema de pedidos</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
