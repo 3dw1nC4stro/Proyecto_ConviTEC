@@ -36,7 +36,8 @@ function avisar(texto, esError = false) {
 function mostrar(seccion) {
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('oculto', p.dataset.panel !== seccion));
   document.querySelectorAll('#menu a').forEach(a => a.classList.toggle('activa', a.dataset.seccion === seccion));
-  const cargar = { inventario: cargarInventario, catalogo: cargarCatalogo, rutas: cargarRutas, reservas: cargarReservas, estado: cargarEstado }[seccion];
+  const cargar = { inventario: cargarInventario, catalogo: cargarCatalogo, rutas: cargarRutas, reservas: cargarReservas, estado: cargarEstado,
+    pedidos: cargarPedidosSalida, salidas: cargarSalidas, estadisticas: cargarEstadisticas }[seccion];
   cargar?.().catch(e => avisar(e.message, true));
 }
 window.addEventListener('hashchange', () => mostrar(location.hash.slice(1) || 'inventario'));
@@ -216,6 +217,101 @@ async function cargarEstado() {
     ['Reservas esperando respuesta', (mensajeria.reservasPendientes || []).length]]);
 }
 $('#refrescar-estado').addEventListener('click', () => cargarEstado().catch(e => avisar(e.message, true)));
+
+// ---------------------------------------------------------------- salidas, entregas y estadÃ­sticas (parte B)
+const nombreEstadoSalida = estado => ['Programada', 'En curso', 'Completada'][Number(estado)] || String(estado);
+const mostrarFecha = fecha => new Date(fecha).toLocaleString('es-CR');
+const completarDosDigitos = numero => String(numero).padStart(2, '0');
+const fechaParaEntrada = fecha => {
+  const valor = new Date(fecha);
+  return `${valor.getFullYear()}-${completarDosDigitos(valor.getMonth() + 1)}-${completarDosDigitos(valor.getDate())}T${completarDosDigitos(valor.getHours())}:${completarDosDigitos(valor.getMinutes())}`;
+};
+
+async function cargarPedidosSalida() {
+  const pedidos = await api('/api/salidas/pedidos');
+  $('#tabla-pedidos-salida').innerHTML = pedidos.map(p => `<tr>
+    <td>${esc(p.idPedido)}</td><td>${esc(p.destino)}</td><td>${esc(p.idSalida)}</td>
+    <td>${esc(['Pendiente', 'Entregado', 'No alcanzable'][Number(p.estado)] || p.estado)}</td>
+    <td class="num">${colones(p.montoTotal)}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">TodavÃ­a no se han recibido pedidos confirmados.</td></tr>';
+}
+
+async function cargarHoraSimulada() {
+  const reloj = await api('/api/salidas/reloj');
+  $('#hora-simulada').textContent = `Hora simulada: ${mostrarFecha(reloj.horaLocal)}`;
+  $('#entrada-reloj').value = fechaParaEntrada(reloj.horaLocal);
+}
+
+async function cargarSalidas() {
+  const salidas = await api('/api/salidas');
+  await cargarHoraSimulada();
+  $('#lista-salidas').innerHTML = salidas.slice().reverse().map(s => {
+    const botones = s.estado === 0 || s.estado === 'Programada'
+      ? `<button data-accion-salida="iniciar" data-id-salida="${esc(s.id)}">Iniciar salida</button>`
+      : s.estado === 1 || s.estado === 'EnCurso'
+        ? `<button data-accion-salida="siguiente" data-id-salida="${esc(s.id)}">Siguiente entrega</button><button class="secundario" data-accion-salida="completar" data-id-salida="${esc(s.id)}">Completar recorrido</button>` : '';
+    const paradas = (s.paradas || []).map(p => esc(p.destino)).join(' → ') || 'Sin entregas todavía';
+    return `<article class="card salida-card"><div class="card-title"><div><p class="eyebrow">SALIDA ${esc(s.id)}</p><h2>${mostrarFecha(s.fechaHoraProgramada)} · ${nombreEstadoSalida(s.estado)}</h2></div></div>
+      <p class="help">Origen: ${esc(s.origen)} · Ubicación actual: ${esc(s.ubicacionActual)} · Tiempo recorrido: ${s.tiempoTotalMin} min</p>
+      <p class="help">Pedidos: ${(s.pedidos || []).length} · Recorrido: ${paradas}</p>
+      <div class="acciones-salida">${botones}</div>
+      <table><thead><tr><th>Pedido</th><th>Destino</th><th>Estado</th><th class="num">Monto</th></tr></thead><tbody>${(s.pedidos || []).map(p => `<tr><td>${esc(p.idPedido)}</td><td>${esc(p.destino)}</td><td>${esc(['Pendiente', 'Entregado', 'No alcanzable'][Number(p.estado)] || p.estado)}</td><td class="num">${colones(p.montoTotal)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No hay pedidos asignados a esta salida.</td></tr>'}</tbody></table></article>`;
+  }).join('') || '<article class="card muted">No hay salidas registradas.</article>';
+}
+
+async function cargarEstadisticas() {
+  const resultado = await Promise.all([api('/api/salidas/recorridos'), api('/api/salidas/peor-recorrido')]);
+  const recorridos = resultado[0];
+  const peor = resultado[1];
+  $('#peor-recorrido').innerHTML = peor
+    ? `<strong>Salida ${esc(peor.idSalida)}</strong><br>Rendimiento: ${colones(peor.montoTotal / peor.tiempoTotalMin)} por minuto<br>Monto: ${colones(peor.montoTotal)} · Tiempo: ${peor.tiempoTotalMin} min · Inicio: ${mostrarFecha(peor.fechaHoraInicio)}`
+    : 'Todavía no hay recorridos completados.';
+  $('#tabla-recorridos').innerHTML = recorridos.map(r => `<tr><td>${esc(r.idSalida)}</td><td>${mostrarFecha(r.fechaHoraInicio)}</td><td class="num">${colones(r.montoTotal)}</td><td class="num">${r.tiempoTotalMin} min</td><td>${(r.idsPedidos || []).map(esc).join(', ')}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">No hay recorridos en el historial.</td></tr>';
+}
+
+$('#refrescar-pedidos').addEventListener('click', () => cargarPedidosSalida().catch(e => avisar(e.message, true)));
+$('#refrescar-salidas').addEventListener('click', () => cargarSalidas().catch(e => avisar(e.message, true)));
+$('#refrescar-estadisticas').addEventListener('click', () => cargarEstadisticas().catch(e => avisar(e.message, true)));
+
+$('#form-reloj').addEventListener('submit', async evento => {
+  evento.preventDefault();
+  try {
+    await post('/api/salidas/reloj/fijar', { horaLocal: $('#entrada-reloj').value });
+    avisar('Se actualizó el reloj simulado.');
+    await cargarSalidas();
+  } catch (e) { avisar(e.message, true); }
+});
+
+$('#avanzar-reloj').addEventListener('click', async () => {
+  try {
+    await post('/api/salidas/reloj/avanzar', { minutos: 15 });
+    await cargarSalidas();
+    avisar('El reloj avanzó 15 minutos.');
+  } catch (e) { avisar(e.message, true); }
+});
+
+$('#lista-salidas').addEventListener('click', async evento => {
+  const boton = evento.target.closest('[data-accion-salida]');
+  if (!boton) return;
+  try {
+    const id = encodeURIComponent(boton.dataset.idSalida);
+    const accion = boton.dataset.accionSalida;
+    const respuesta = await post(`/api/salidas/${id}/${accion}`);
+    if (accion === 'siguiente') {
+      avisar(respuesta.hayEntrega
+        ? `Siguiente entrega: ${respuesta.parada.destino}. Tiempo del recorrido: ${respuesta.tiempoTotalMin} min.`
+        : 'No quedan destinos alcanzables. La salida terminó.');
+    } else if (accion === 'completar') {
+      avisar('Se completó el recorrido.');
+    } else {
+      avisar('La salida inició.');
+    }
+    await cargarSalidas();
+    await cargarPedidosSalida();
+    await cargarEstadisticas();
+  } catch (e) { avisar(e.message, true); }
+});
 
 // ---------------------------------------------------------------- arranque
 cargarSede()

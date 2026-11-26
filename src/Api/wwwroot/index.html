@@ -16,7 +16,9 @@
     <a href="#rutas" data-seccion="rutas">Rutas</a>
     <a href="#reservas" data-seccion="reservas">Reservas</a>
     <a href="#estado" data-seccion="estado">Estado</a>
-    <span>Pedidos y estadísticas: fase 2</span>
+    <a href="#pedidos" data-seccion="pedidos">Pedidos</a>
+    <a href="#salidas" data-seccion="salidas">Salidas</a>
+    <a href="#estadisticas" data-seccion="estadisticas">Estadísticas</a>
   </nav>
   <main>
     <div id="aviso" class="aviso oculto"></div>
@@ -102,6 +104,37 @@
         <article class="card"><h2>Sede</h2><dl id="datos-sede" class="datos"></dl></article>
         <article class="card"><h2>Mensajería</h2><dl id="datos-mensajeria" class="datos"></dl></article>
       </div>
+    </section>
+
+    <!-- ===================== PEDIDOS (integración B) ===================== -->
+    <section data-panel="pedidos" class="oculto">
+      <div class="intro"><div><p class="eyebrow">PEDIDOS CONFIRMADOS</p><h1>Pedidos para entrega</h1><p>Esta pestaña muestra los pedidos que A/C ya confirmaron y enviaron a B.</p></div><button class="secundario" id="refrescar-pedidos">Actualizar</button></div>
+      <article class="card">
+        <h2>Conexión con el flujo de pedidos</h2>
+        <p class="help">B recibe un pedido confirmado en <code>POST /api/salidas/pedidos-confirmados</code> con su identificador, destino y monto total. A/C debe llamar este punto cuando confirme el pedido. La creación, reserva y confirmación del pedido pertenecen a A/C.</p>
+      </article>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">COLA DE ENTREGA</p><h2>Pedidos recibidos</h2></div></div>
+        <table><thead><tr><th>Pedido</th><th>Destino</th><th>Salida</th><th>Estado</th><th class="num">Monto</th></tr></thead><tbody id="tabla-pedidos-salida"></tbody></table>
+      </article>
+    </section>
+
+    <!-- ===================== SALIDAS Y ENTREGAS (parte B) ===================== -->
+    <section data-panel="salidas" class="oculto">
+      <div class="intro"><div><p class="eyebrow">RECORRIDOS</p><h1>Salidas y entregas</h1><p>Avance cada entrega manualmente. La ruta se vuelve a calcular desde la ubicación actual.</p></div><button class="secundario" id="refrescar-salidas">Actualizar</button></div>
+      <article class="card">
+        <div class="card-title"><div><p class="eyebrow">RELOJ DE DEMOSTRACIÓN</p><h2 id="hora-simulada">Hora simulada: cargando...</h2></div></div>
+        <form id="form-reloj" class="fila-form"><label>Fijar fecha y hora<input id="entrada-reloj" type="datetime-local" required></label><button type="submit">Fijar reloj</button><button type="button" class="secundario" id="avanzar-reloj">Avanzar 15 minutos</button></form>
+      </article>
+      <div id="lista-salidas" class="salidas-lista espacio"></div>
+    </section>
+
+    <!-- ===================== ESTADÍSTICAS DE RECORRIDOS (parte B) ===================== -->
+    <section data-panel="estadisticas" class="oculto">
+      <div class="intro"><div><p class="eyebrow">RESULTADOS</p><h1>Estadísticas</h1><p>Resumen de los recorridos que ya terminaron en esta sede.</p></div><button class="secundario" id="refrescar-estadisticas">Actualizar</button></div>
+      <article class="card"><div class="card-title"><div><p class="eyebrow">RENDIMIENTO</p><h2>Peor recorrido</h2></div></div><div id="peor-recorrido" class="resultado muted">Todavía no hay recorridos completados.</div></article>
+      <article class="card espacio"><div class="card-title"><div><p class="eyebrow">HISTORIAL</p><h2>Recorridos completados</h2></div></div><table><thead><tr><th>Salida</th><th>Inicio</th><th class="num">Monto</th><th class="num">Tiempo</th><th>Pedidos</th></tr></thead><tbody id="tabla-recorridos"></tbody></table></article>
+      <article class="card note"><h2>Producto estrella</h2><p>Ese dato depende del registro de ventas de A. Cuando A exponga su consulta de ventas, se podrá mostrar aquí.</p></article>
     </section>
 
     <footer>ConviTEC <span>·</span> Inventario distribuido y sistema de pedidos</footer>
