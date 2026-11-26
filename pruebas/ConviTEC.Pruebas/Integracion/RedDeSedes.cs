@@ -4,11 +4,10 @@ using Api.Mensajeria;
 using Api.Servicios;
 using ConviTEC.Dominio;
 using ConviTEC.Estructuras;
+using ConviTEC.Rutas;
 using Nucleo;
 
 namespace ConviTEC.Pruebas.Integracion;
-
-/// <summary>Una sede de prueba: servicio de inventario real + gestor de mensajes real, sin RabbitMQ.</summary>
 public sealed class SedePrueba
 {
     public SedePrueba(string codigo, ServicioInventario inventario, GestorMensajes gestor, MensajeroEnMemoria mensajero, IAlmacenInventario almacen)
@@ -25,11 +24,9 @@ public sealed class SedePrueba
     public GestorMensajes Gestor { get; }
     public MensajeroEnMemoria Mensajero { get; }
     public IAlmacenInventario Almacen { get; }
+    public ServicioPedidos? Pedidos { get; set; }
     public object Candado { get; } = new object();
-
     public int Disponible(string codigo) => Inventario.Local.Buscar(codigo)!.Disponible();
-
-    /// <summary>Disponible que ESTA sede cree que tiene <paramref name="otraSede"/> (su copia del inventario global).</summary>
     public int DisponibleEn(string otraSede, string codigo)
     {
         ExistenciaGlobal? global = Inventario.Global.ConsultarDisponibilidad(codigo);
@@ -48,11 +45,6 @@ public sealed class SedePrueba
         return -1;
     }
 }
-
-/// <summary>
-/// Broker en memoria: guarda los mensajes en una Cola (de A) y los entrega en orden al llamar a EntregarTodoAsync,
-/// igual que RabbitMQ entrega de forma asíncrona. Así un handler nunca se ejecuta dentro de otro.
-/// </summary>
 public sealed class RedDeSedes
 {
     private sealed class Envio
@@ -66,20 +58,16 @@ public sealed class RedDeSedes
         public string Destino { get; }
         public string Json { get; }
     }
-
     private const string Difusion = "*";
     private readonly Cola<Envio> _pendientes = new Cola<Envio>();
     private readonly ListaArreglo<SedePrueba> _sedes = new ListaArreglo<SedePrueba>();
-
     public RelojSimulado Reloj { get; } = new RelojSimulado(new DateTime(2026, 11, 18, 15, 0, 0, DateTimeKind.Utc));
-
     public static Producto[] Productos() => new[]
     {
         new Producto("P001", "Café molido 250 g", "", "Bebidas", 2850),
         new Producto("P004", "Pan cuadrado", "", "Panadería", 1350),
         new Producto("P008", "Queso tierno 500 g", "", "Lácteos", 3200)
     };
-
     public static SemillaInventario[] Semilla(string sede, params (string codigo, int cantidad)[] datos)
     {
         var semilla = new SemillaInventario[datos.Length];
@@ -89,7 +77,6 @@ public sealed class RedDeSedes
         }
         return semilla;
     }
-
     public async Task<SedePrueba> AgregarSedeAsync(string codigo, SemillaInventario[] semilla, IAlmacenInventario? almacen = null)
     {
         IAlmacenInventario almacenUsado = almacen ?? new AlmacenInventarioMemoria();
@@ -112,8 +99,6 @@ public sealed class RedDeSedes
         _sedes.Agregar(nueva);
         return nueva;
     }
-
-    /// <summary>Entrega todos los mensajes pendientes (y los que generen las respuestas).</summary>
     public async Task EntregarTodoAsync()
     {
         int entregas = 0;
@@ -139,6 +124,51 @@ public sealed class RedDeSedes
             }
         }
     }
+
+    public async Task<SedePrueba> AgregarSedeConPedidosAsync(
+        string codigo,
+        SemillaInventario[] semilla,
+        Func<MotorRutas?> rutas,
+        IAlmacenPedidos? almacenPedidos = null,
+        IAlmacenInventario? almacen = null,
+        Func<string, int>? disponibleLocal = null)
+    {
+        IAlmacenInventario almacenUsado = almacen ?? new AlmacenInventarioMemoria();
+        var mensajero = new MensajeroEnMemoria(codigo);
+        GestorMensajes? gestor = null;
+        var servicio = new ServicioInventario(codigo, almacenUsado, () => gestor, Reloj, 60, Silencio);
+
+        var candado = new object();
+        var manejadores = new ManejadoresSede(Silencio);
+        servicio.RegistrarEn(manejadores);
+
+        var asignador = new AsignadorSedes(
+            codigo,
+            codigoProducto => servicio.Global.SedesConStock(codigoProducto),
+            codigoProducto => servicio.Catalogo.Buscar(codigoProducto),
+            codigoProducto => disponibleLocal is not null
+                ? disponibleLocal(codigoProducto)
+                : servicio.Local.Buscar(codigoProducto)?.Disponible() ?? -1);
+
+        var pedidos = new ServicioPedidos(
+            codigo, rutas, asignador, servicio,
+            almacenPedidos ?? new AlmacenPedidosMemoria(), () => gestor, Reloj, Silencio);
+        pedidos.RegistrarEn(manejadores);
+
+        gestor = new GestorMensajes(codigo, mensajero, new SerializadorMensajes(), new RegistroDeduplicacion(null),
+                                    manejadores.ConstruirRegistro(), Reloj, Silencio, candado);
+
+        mensajero.EngancharSede((destino, json) => { _pendientes.Encolar(new Envio(destino, json)); return Task.CompletedTask; });
+        mensajero.EngancharDifusion((emisor, json) => { _pendientes.Encolar(new Envio(Difusion, json)); return Task.CompletedTask; });
+        await gestor.ConectarAsync();
+
+        servicio.Cargar(Productos(), semilla);
+        var nueva = new SedePrueba(codigo, servicio, gestor, mensajero, almacenUsado) { Pedidos = pedidos };
+        _sedes.Agregar(nueva);
+        return nueva;
+    }
+
+    public int Pendientes => _pendientes.Tamano;
 
     private static void Silencio(string nivel, string? texto)
     {

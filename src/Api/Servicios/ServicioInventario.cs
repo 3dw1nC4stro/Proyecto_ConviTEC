@@ -3,33 +3,19 @@ using Api.Mensajeria;
 using ConviTEC.Dominio;
 using ConviTEC.Estructuras;
 using Nucleo;
+using Persistencia;
 
 namespace Api.Servicios;
-
-/// <summary>
-/// Une el dominio de inventario (A) con la mensajería y la persistencia (C).
-/// Cada cambio del inventario propio se guarda en disco y se difunde a las demás sedes (DEC-33).
-/// </summary>
-/// <remarks>
-/// <para>Todos los métodos públicos deben llamarse con el candado de la sede tomado: las peticiones HTTP
-/// entran por SedeConviTEC.EjecutarBloqueante y los mensajes por ManejadoresSede, que ya lo toman.</para>
-/// <para>Los handlers devuelven true cuando el mensaje quedó atendido, aunque la respuesta de negocio sea
-/// "rechazada": false significa error técnico y hace que el mensaje se rechace en RabbitMQ.</para>
-/// </remarks>
 public sealed class ServicioInventario
 {
     private const int MaximoRespuestasRecordadas = 20;
-
     private readonly string _codigoSede;
     private readonly IAlmacenInventario _almacen;
     private readonly Func<GestorMensajes?> _mensajeria;
     private readonly IReloj _reloj;
     private readonly int _ttlReservaSegundos;
     private readonly Action<string, string?> _registro;
-
-    /// <summary>Respuestas a reservas que ESTA sede pidió (demostración hasta que exista ServicioPedidos, fase 2).</summary>
     private readonly ListaEnlazada<RespuestaReserva> _respuestas = new ListaEnlazada<RespuestaReserva>();
-
     public ServicioInventario(
         string codigoSede,
         IAlmacenInventario almacen,
@@ -56,14 +42,9 @@ public sealed class ServicioInventario
     }
 
     public string CodigoSede => _codigoSede;
-
     public Catalogo Catalogo { get; } = new Catalogo();
-
     public InventarioLocal Local { get; } = new InventarioLocal();
-
     public InventarioGlobal Global { get; } = new InventarioGlobal();
-
-    /// <summary>Registra los manejadores de los 8 tipos de mensaje que atiende este servicio.</summary>
     public void RegistrarEn(ManejadoresSede manejadores)
     {
         if (manejadores is null)
@@ -84,11 +65,6 @@ public sealed class ServicioInventario
     // =====================================================================
     // CARGA Y GUARDADO (requisitos 15 y 16)
     // =====================================================================
-
-    /// <summary>
-    /// Reconstruye catálogo, inventario y reservas desde los archivos de la sede.
-    /// Si es la primera vez (no hay archivos), usa la semilla de config/semilla.
-    /// </summary>
     public void Cargar(Producto[] semillaProductos, SemillaInventario[] semillaInventario)
     {
         Producto[] productos = _almacen.CargarProductos();
@@ -154,10 +130,6 @@ public sealed class ServicioInventario
     // =====================================================================
     // OPERACIONES DE LA SEDE (llamadas desde la API)
     // =====================================================================
-
-    /// <summary>Incorpora unidades al inventario local, guarda y difunde el nuevo disponible.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">Si la cantidad no es positiva.</exception>
-    /// <exception cref="InvalidOperationException">Si el producto no existe en esta sede.</exception>
     public ItemInventario AgregarUnidades(string codigo, int cantidad)
     {
         Local.AgregarUnidades(codigo, cantidad);
@@ -165,9 +137,6 @@ public sealed class ServicioInventario
         DifundirExistencia(codigo);
         return Local.Buscar(codigo)!;
     }
-
-    /// <summary>Registra un producto nuevo con código de esta sede (DEC-16) y lo difunde.</summary>
-    /// <exception cref="ArgumentException">Si los datos del producto no son válidos.</exception>
     public Producto RegistrarProducto(string nombre, string descripcion, string categoria, double precio, int cantidadInicial)
     {
         if (cantidadInicial < 0)
@@ -191,9 +160,6 @@ public sealed class ServicioInventario
         DifundirExistencia(producto.Codigo);
         return producto;
     }
-
-    /// <summary>Libera las reservas vencidas (DEC-09: 60 s). La llama el programador de tareas.</summary>
-    /// <returns>Cuántas reservas expiraron.</returns>
     public int ExpirarReservas()
     {
         ILista<Reserva> vencidas = Local.ExpirarReservas(_ttlReservaSegundos, _reloj.AhoraUtc);
@@ -211,18 +177,23 @@ public sealed class ServicioInventario
         });
         return vencidas.Tamano;
     }
-
-    /// <summary>Al arrancar: envía a todas las sedes el catálogo y el disponible propios.</summary>
     public void AnunciarInventario()
     {
         Publicar(CrearRespuestaSincronizacion(string.Empty));
     }
 
+    public void NotificarCambioLocal(string codigo)
+    {
+        if (string.IsNullOrWhiteSpace(codigo))
+        {
+            return;
+        }
+        DifundirExistencia(codigo.Trim());
+    }
+
     // =====================================================================
     // MENSAJES ENTRANTES (se registran en ManejadoresSede)
     // =====================================================================
-
-    /// <summary>Otra sede pide reservar unidades de ESTA sede (sede proveedora).</summary>
     public bool AtenderSolicitudReserva(SolicitudReserva solicitud)
     {
         bool aceptada = false;
@@ -241,7 +212,19 @@ public sealed class ServicioInventario
 
         if (aceptada)
         {
-            Guardar();
+            // si el disco falla, la reserva NO puede quedar solo en memoria (el solicitante esperaría
+            // el timeout completo para nada). Se revierte y se responde el rechazo con el motivo real.
+            try
+            {
+                Guardar();
+            }
+            catch (ErrorPersistenciaException ex)
+            {
+                Local.LiberarReserva(solicitud.IdReserva);
+                aceptada = false;
+                motivo = "La sede " + _codigoSede + " no pudo guardar la reserva: " + ex.Message;
+                _registro("ERROR", $"[{_codigoSede}] Reserva {solicitud.IdReserva} revertida por fallo de persistencia: {ex.Message}");
+            }
         }
 
         Publicar(new RespuestaReserva
@@ -260,34 +243,49 @@ public sealed class ServicioInventario
         }
         return true;
     }
-
-    /// <summary>El pedido se confirmó: se descuenta definitivamente lo reservado (DEC-07).</summary>
     public bool AtenderConfirmacion(ConfirmacionPedido confirmacion)
     {
         string[] ids = confirmacion.IdsReserva ?? Array.Empty<string>();
-        bool hubo = false;
+        var aplicadas = new ListaArreglo<string>();
+        var fallidas = new ListaArreglo<string>();
+
         for (int i = 0; i < ids.Length; i++)
         {
             Reserva? reserva = Local.BuscarReservaActiva(ids[i]);
             if (reserva is null || !Local.ConfirmarDescuento(ids[i]))
             {
+                fallidas.Agregar(ids[i]);
                 _registro("ADVERTENCIA",
                     $"[{_codigoSede}] Confirmación del pedido {confirmacion.IdPedido}: la reserva {ids[i]} no está activa (¿expiró?).");
                 continue;
             }
 
-            hubo = true;
+            aplicadas.Agregar(ids[i]);
             DifundirExistencia(reserva.CodigoProducto, guardar: false);
         }
 
-        if (hubo)
+        if (aplicadas.Tamano > 0)
         {
             Guardar();
         }
+
+        if (!string.IsNullOrWhiteSpace(confirmacion.SedeOrigen))
+        {
+            string motivo = fallidas.Tamano == 0
+                ? "Confirmación aplicada."
+                : $"{fallidas.Tamano} reserva(s) ya no estaban activas en {_codigoSede} (probablemente expiraron).";
+            Publicar(new AcuseConfirmacion
+            {
+                SedeDestino = confirmacion.SedeOrigen,
+                IdPedido = confirmacion.IdPedido,
+                IdsAplicadas = aplicadas.AArreglo(),
+                IdsFallidas = fallidas.AArreglo(),
+                Motivo = motivo
+            });
+        }
+
         return true;
     }
-
-    /// <summary>El pedido se canceló: las unidades vuelven al disponible.</summary>
     public bool AtenderLiberacion(LiberacionReserva liberacion)
     {
         Reserva? reserva = Local.BuscarReservaActiva(liberacion.IdReserva);
@@ -301,8 +299,6 @@ public sealed class ServicioInventario
         DifundirExistencia(reserva.CodigoProducto, guardar: false);
         return true;
     }
-
-    /// <summary>Otra sede cambió su disponible de un producto.</summary>
     public bool AplicarActualizacion(ActualizacionInventario actualizacion)
     {
         ExistenciaDto? existencia = actualizacion.Existencia;
@@ -322,8 +318,6 @@ public sealed class ServicioInventario
         }
         return true;
     }
-
-    /// <summary>Otra sede registró un producto nuevo: se agrega al catálogo y al inventario local con 0.</summary>
     public bool AplicarNuevoProducto(NuevoProducto nuevo)
     {
         if (IncorporarProducto(nuevo.Codigo, nuevo.Nombre, nuevo.Descripcion, nuevo.Categoria, nuevo.Precio))
@@ -332,16 +326,12 @@ public sealed class ServicioInventario
         }
         return true;
     }
-
-    /// <summary>Otra sede pide el inventario de esta: se le responde solo a ella.</summary>
     public bool AtenderSolicitudSincronizacion(SolicitudSincronizacion solicitud)
     {
         string destino = string.IsNullOrWhiteSpace(solicitud.SedeSolicitante) ? solicitud.SedeOrigen : solicitud.SedeSolicitante;
         Publicar(CrearRespuestaSincronizacion(destino));
         return true;
     }
-
-    /// <summary>Inventario completo de otra sede (respuesta o anuncio al arrancar).</summary>
     public bool AplicarSincronizacion(RespuestaSincronizacion respuesta)
     {
         bool nuevos = false;
@@ -374,10 +364,6 @@ public sealed class ServicioInventario
         return true;
     }
 
-    /// <summary>
-    /// Respuesta a una reserva que pidió ESTA sede. Por ahora solo se cierra el plazo y se recuerda
-    /// para la demostración; ServicioPedidos (fase 2) decidirá si confirma o cancela el pedido.
-    /// </summary>
     public bool RegistrarRespuestaReserva(RespuestaReserva respuesta)
     {
         _mensajeria()?.CerrarReservaPendiente(respuesta.IdReserva);
@@ -390,13 +376,10 @@ public sealed class ServicioInventario
     }
 
     // =====================================================================
-    // DEMOSTRACIÓN DE RESERVAS ENTRE SEDES (hasta que exista ServicioPedidos, fase 2)
+    // DEMOSTRACIÓN DE RESERVAS ENTRE SEDES 
     // =====================================================================
 
     public RespuestaReserva[] UltimasRespuestas() => _respuestas.AArreglo();
-
-    /// <summary>Confirma una reserva que otra sede aceptó: allá se descuenta el inventario.</summary>
-    /// <returns>null si se envió; si no, el motivo.</returns>
     public string? ConfirmarReservaRemota(string idReserva)
     {
         RespuestaReserva? respuesta = BuscarRespuestaAceptada(idReserva);
@@ -414,9 +397,6 @@ public sealed class ServicioInventario
         _respuestas.Eliminar(respuesta);
         return null;
     }
-
-    /// <summary>Libera una reserva que otra sede aceptó: allá vuelve al disponible.</summary>
-    /// <returns>null si se envió; si no, el motivo.</returns>
     public string? LiberarReservaRemota(string idReserva, string motivo)
     {
         RespuestaReserva? respuesta = BuscarRespuestaAceptada(idReserva);
@@ -461,8 +441,6 @@ public sealed class ServicioInventario
         }
         return vista;
     }
-
-    /// <summary>Catálogo global: todos los productos y su disponible en cada sede.</summary>
     public VistaExistenciaGlobal[] VistaCatalogoGlobal()
     {
         Producto[] productos = Catalogo.Listar().AArreglo();
@@ -518,7 +496,6 @@ public sealed class ServicioInventario
             return false;
         }
     }
-
     private string MotivoRechazo(string codigo, int cantidad)
     {
         ItemInventario? item = Local.Buscar(codigo);
@@ -526,7 +503,6 @@ public sealed class ServicioInventario
             ? $"El producto '{codigo}' no existe en la sede {_codigoSede}."
             : $"Disponible insuficiente en {_codigoSede}: se piden {cantidad} y hay {item.Disponible()}.";
     }
-
     private RespuestaReserva? BuscarRespuestaAceptada(string idReserva)
     {
         for (int i = 0; i < _respuestas.Tamano; i++)
@@ -563,8 +539,6 @@ public sealed class ServicioInventario
             Existencias = Local.ExportarExistencias().AArreglo()
         };
     }
-
-    /// <summary>Actualiza la copia propia en el inventario global y avisa a las demás sedes.</summary>
     private void DifundirExistencia(string codigo, bool guardar = false)
     {
         ExistenciaDto? existencia = ActualizarGlobalPropio(codigo);
@@ -588,7 +562,6 @@ public sealed class ServicioInventario
         }
         return existencia;
     }
-
     private static int CantidadSemilla(SemillaInventario[] semilla, string codigo)
     {
         if (semilla is null)
@@ -604,7 +577,6 @@ public sealed class ServicioInventario
         }
         return 0;
     }
-
     private void Publicar(Mensaje mensaje)
     {
         GestorMensajes? gestor = _mensajeria();
@@ -616,15 +588,12 @@ public sealed class ServicioInventario
         gestor.Publicar(mensaje); // Si no hay broker, GestorMensajes lo registra y la sede sigue en modo autónomo.
     }
 }
-
-/// <summary>Cantidad inicial de un producto en una sede (config/semilla/inventario.json).</summary>
 public sealed class SemillaInventario
 {
     public string Sede { get; set; } = string.Empty;
     public string Codigo { get; set; } = string.Empty;
     public int Cantidad { get; set; }
 }
-
 public sealed class VistaItemInventario
 {
     public string Codigo { get; set; } = string.Empty;
@@ -636,13 +605,11 @@ public sealed class VistaItemInventario
     public int Disponible { get; set; }
     public long Version { get; set; }
 }
-
 public sealed class VistaExistenciaSede
 {
     public string Sede { get; set; } = string.Empty;
     public int Disponible { get; set; }
 }
-
 public sealed class VistaExistenciaGlobal
 {
     public string Codigo { get; set; } = string.Empty;

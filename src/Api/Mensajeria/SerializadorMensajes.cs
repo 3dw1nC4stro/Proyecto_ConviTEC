@@ -6,7 +6,6 @@ namespace Api.Mensajeria;
 public sealed class SerializadorMensajes
 {
     private readonly JsonSerializerOptions _opciones;
-
     public SerializadorMensajes(bool indentado = false)
     {
         _opciones = new JsonSerializerOptions
@@ -142,6 +141,8 @@ public sealed class SerializadorMensajes
                 return typeof(RespuestaReserva);
             case "CONFIRMACION_PEDIDO":
                 return typeof(ConfirmacionPedido);
+            case "ACUSE_CONFIRMACION":
+                return typeof(AcuseConfirmacion);
             case "LIBERACION_RESERVA":
                 return typeof(LiberacionReserva);
             case "ACTUALIZACION_INVENTARIO":

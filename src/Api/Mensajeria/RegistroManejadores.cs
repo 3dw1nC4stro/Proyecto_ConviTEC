@@ -19,7 +19,7 @@ public sealed class ContextoMensaje
 
 public sealed class RegistroManejadores
 {
-    public const int CantidadTipos = 8;
+    public const int CantidadTipos = 9;
     private readonly object _candado = new object();
     private readonly ManejadorMensaje?[] _manejadores;
     private readonly string[] _descripciones;
@@ -140,6 +140,7 @@ public sealed class RegistroManejadores
             case TipoMensaje.NUEVO_PRODUCTO: return "NUEVO_PRODUCTO (producto nuevo en el catálogo)";
             case TipoMensaje.SOLICITUD_SINCRONIZACION: return "SOLICITUD_SINCRONIZACION (otra sede pide catálogo y existencias)";
             case TipoMensaje.RESPUESTA_SINCRONIZACION: return "RESPUESTA_SINCRONIZACION (catálogo y existencias recibidos)";
+            case TipoMensaje.ACUSE_CONFIRMACION: return "ACUSE_CONFIRMACION (qué reservas se descontaron y cuáles no)";
             default: return tipo.ToString();
         }
     }

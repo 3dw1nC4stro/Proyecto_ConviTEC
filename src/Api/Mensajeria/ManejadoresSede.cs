@@ -14,6 +14,7 @@ public sealed class ManejadoresSede
     public Func<SolicitudReserva, bool>? AlSolicitarReserva { get; set; }
     public Func<RespuestaReserva, bool>? AlResponderReserva { get; set; }
     public Func<ConfirmacionPedido, bool>? AlConfirmarPedido { get; set; }
+    public Func<AcuseConfirmacion, bool>? AlRecibirAcuseConfirmacion { get; set; }
     public Func<LiberacionReserva, bool>? AlLiberarReserva { get; set; }
 
     // ---------------- Catálogo e inventario ----------------
@@ -36,6 +37,9 @@ public sealed class ManejadoresSede
         registro.Registrar(TipoMensaje.CONFIRMACION_PEDIDO, "CONFIRMACION_PEDIDO", (mensaje, contexto) =>
             Invocar(AlConfirmarPedido, (ConfirmacionPedido)mensaje, mensaje, contexto, "confirmación de pedido"));
 
+        registro.Registrar(TipoMensaje.ACUSE_CONFIRMACION, "ACUSE_CONFIRMACION", (mensaje, contexto) =>
+            Invocar(AlRecibirAcuseConfirmacion, (AcuseConfirmacion)mensaje, mensaje, contexto, "acuse de confirmación"));
+
         registro.Registrar(TipoMensaje.LIBERACION_RESERVA, "LIBERACION_RESERVA", (mensaje, contexto) =>
             Invocar(AlLiberarReserva, (LiberacionReserva)mensaje, mensaje, contexto, "liberación de reserva"));
 
@@ -52,6 +56,27 @@ public sealed class ManejadoresSede
             Invocar(AlRecibirSincronizacion, (RespuestaSincronizacion)mensaje, mensaje, contexto, "respuesta de sincronización"));
 
         return registro;
+    }
+
+    public void AgregarAlResponderReserva(Func<RespuestaReserva, bool> manejador)
+    {
+        if (manejador is null)
+        {
+            throw new ArgumentNullException(nameof(manejador));
+        }
+
+        Func<RespuestaReserva, bool>? previo = AlResponderReserva;
+        AlResponderReserva = mensaje => (previo is null || previo(mensaje)) && manejador(mensaje);
+    }
+    public void AgregarAlRecibirAcuseConfirmacion(Func<AcuseConfirmacion, bool> manejador)
+    {
+        if (manejador is null)
+        {
+            throw new ArgumentNullException(nameof(manejador));
+        }
+
+        Func<AcuseConfirmacion, bool>? previo = AlRecibirAcuseConfirmacion;
+        AlRecibirAcuseConfirmacion = mensaje => (previo is null || previo(mensaje)) && manejador(mensaje);
     }
 
     private bool Invocar<TMensaje>(Func<TMensaje, bool>? delegado, TMensaje mensaje, Mensaje general, ContextoMensaje contexto, string descripcion)

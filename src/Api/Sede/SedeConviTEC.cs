@@ -33,6 +33,8 @@ public sealed class SedeConviTEC : IAsyncDisposable
     private readonly ServiciosSede _servicios;
     private readonly FabricaMensajes _fabrica;
     private readonly ServicioInventario _inventario;
+    private readonly AsignadorSedes _asignador;
+    private readonly ServicioPedidos _pedidos;
     private IRegistroProcesados? _registroProcesados;
     private MotorRutas? _rutas;
     private string _errorRutas = "El grafo de rutas todavía no se cargó.";
@@ -69,6 +71,26 @@ public sealed class SedeConviTEC : IAsyncDisposable
             configuracion.TtlReservaSegundos,
             Registrar);
         _inventario.RegistrarEn(_servicios.Manejadores);
+
+        // Pedidos: el asignador lee el global (eventualmente consistente) pero, para la sede propia,
+        // el inventario local real. El servicio se encadena a los manejadores de inventario.
+        _asignador = new AsignadorSedes(
+            configuracion.Codigo,
+            codigo => _inventario.Global.SedesConStock(codigo),
+            codigo => _inventario.Catalogo.Buscar(codigo),
+            codigo => _inventario.Local.Buscar(codigo)?.Disponible() ?? -1);
+
+        _pedidos = new ServicioPedidos(
+            configuracion.Codigo,
+            () => _rutas,
+            _asignador,
+            _inventario,
+            new AlmacenPedidosJson(configuracion.RutaDirectorioDatos, Serializador, Registrar),
+            () => _servicios.Mensajes,
+            new RelojDeSede(this),
+            Registrar);
+        _pedidos.RegistrarEn(_servicios.Manejadores);
+
         _programador = new ProgramadorTareas(() => _reloj, EjecutarTareaProgramada, Registrar);
     }
     public string Codigo => _configuracion.Codigo;
@@ -78,8 +100,7 @@ public sealed class SedeConviTEC : IAsyncDisposable
     public IRegistroProcesados? RegistroProcesados => _registroProcesados;
     public ServiciosSede Servicios => _servicios;
     public ServicioInventario Inventario => _inventario;
-
-    /// <summary>Motor de rutas (B). Es de solo lectura después de cargarse, por eso no necesita el candado.</summary>
+    public ServicioPedidos Pedidos => _pedidos;
     public MotorRutas? Rutas => _rutas;
     public string ErrorRutas => _errorRutas;
     public FabricaMensajes Fabrica => _fabrica;
@@ -149,15 +170,15 @@ public sealed class SedeConviTEC : IAsyncDisposable
         _servicios.ConstruirEstructuras();
         await _servicios.ConectarMensajeriaAsync(_reloj, _registroProcesados).ConfigureAwait(false);
         await _servicios.PublicarSolicitudSincronizacionAsync().ConfigureAwait(false);
-
-        // Además de pedir el inventario de las demás, la sede anuncia el suyo: así las otras
-        // sedes la ven aunque ya estuvieran encendidas.
+        lock (_candado)
+        {
+            _pedidos.RecuperarAlIniciar();
+        }
         lock (_candado)
         {
             _inventario.AnunciarInventario();
         }
 
-        // Las salidas de 11:00 y 15:00 se disparan con un botón y reloj simulado (DEC-24), no por horario.
         _programador.Iniciar(
             new TareaPeriodica("ExpiracionReservas", "Liberación de reservas vencidas (60 s)", 0, 0, TimeSpan.FromSeconds(5)),
             new TareaPeriodica("DepuracionDeduplicacion", "Depuración de idMensaje procesados", 2, 30),
@@ -225,7 +246,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
             }
             catch (Exception ex) when (ex is not ArgumentException and not InvalidOperationException)
             {
-                // Los errores de validación (Argument/InvalidOperation) los responde el controlador con 400/404.
                 _registro.LogError(ex, "Error procesando operación de {Origen} en la sede {Codigo}.", origen, Codigo);
                 throw;
             }
@@ -270,8 +290,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
                     _registro.LogDebug("Sede {Codigo}: tarea {Tarea}.", Codigo, tarea.Nombre);
                     break;
             }
-
-            // Las tareas de cada pocos segundos no reescriben estado.json (evita escribir en disco cada segundo).
             if (!frecuente)
             {
                 GuardarEstado();
@@ -322,7 +340,8 @@ public sealed class SedeConviTEC : IAsyncDisposable
                 PeticionesProcesadas = Volatile.Read(ref _peticionesProcesadas),
                 DisparosProcesados = Volatile.Read(ref _disparosProcesados),
                 ProximoDisparo = _programador.DescribirProximoDisparo(),
-                Mensajeria = _servicios.Mensajes?.ObtenerResumen()
+                Mensajeria = _servicios.Mensajes?.ObtenerResumen(),
+                Pedidos = _pedidos.Resumen()
             };
         }
     }
@@ -335,8 +354,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
         }
         return codigos;
     }
-
-    /// <summary>Lee el grafo de rutas (B). Las sedes salen de la configuración: ahí no se entrega (DEC-23).</summary>
     private void CargarRutas()
     {
         try
@@ -373,8 +390,6 @@ public sealed class SedeConviTEC : IAsyncDisposable
             _registro.LogError("{Mensaje}", _errorRutas);
         }
     }
-
-    /// <summary>Carpeta config/semilla: datos iniciales que se usan solo la primera vez que arranca la sede.</summary>
     private string CarpetaSemilla()
     {
         string carpetaConfig = Path.GetDirectoryName(_configuracion.RutaArchivoConfiguracion) ?? string.Empty;
@@ -444,6 +459,8 @@ public sealed class SedeConviTEC : IAsyncDisposable
             _registro.LogWarning(
                 "Reserva vencida {Reserva} del pedido {Pedido} en la sede proveedora {Proveedora} ({Cantidad} u.).",
                 vencidas[i].IdReserva, vencidas[i].IdPedido, vencidas[i].SedeProveedora, vencidas[i].Cantidad);
+
+            _pedidos.AlVencerReserva(vencidas[i]);
         }
     }
 
@@ -499,12 +516,10 @@ public sealed class SedeConviTEC : IAsyncDisposable
 internal sealed class RelojDeSede : IReloj
 {
     private readonly SedeConviTEC _sede;
-
     public RelojDeSede(SedeConviTEC sede)
     {
         _sede = sede ?? throw new ArgumentNullException(nameof(sede));
     }
-
     public DateTime AhoraUtc => _sede.Reloj.AhoraUtc;
     public TimeZoneInfo ZonaHoraria => _sede.Reloj.ZonaHoraria;
     public DateTime AhoraLocal => _sede.Reloj.AhoraLocal;
@@ -539,4 +554,5 @@ public sealed class EstadoSedeResumen
     public int DisparosProcesados { get; set; }
     public string ProximoDisparo { get; set; } = string.Empty;
     public ResumenMensajeria? Mensajeria { get; set; }
+    public ResumenPedidos? Pedidos { get; set; }
 }

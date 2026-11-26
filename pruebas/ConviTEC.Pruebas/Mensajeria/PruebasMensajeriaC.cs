@@ -8,21 +8,6 @@ using Nucleo;
 using Persistencia;
 
 namespace ConviTEC.Pruebas.MensajeriaC;
-///   1. Serialización del contrato (el campo tipo viaja y vuelve, los 8 tipos).
-///   2. Deduplicación persistida (sobrevive al reinicio, tiene tope, tolera archivos corruptos).
-///   3. Reglas de entrega del gestor (propio, duplicado, dirigido, inválido, fallos, candado).
-///   4. Publicación (difusión, dirigida, modo autónomo, ids únicos).
-///   5. Conversación completa entre dos sedes sin RabbitMQ (transporte en memoria).
-///   6. Plazos de reserva (timeout con reloj simulado).
-///   7. Adaptador del registro de procesados sobre archivo.
-///   8. Nombres del contrato y tabla de manejadores.
-///   9. Sede sin dominio conectado (no traba la cola).
-///
-/// <summary>
-/// Verificaciones escritas por C para el bloque de mensajería. Antes estaban en el Program.cs de la API
-/// (y reemplazaban el arranque de la sede); se movieron aquí sin cambiar su lógica.
-/// Cada grupo se ejecuta como una prueba xUnit en <see cref="PruebasMensajeriaC"/>.
-/// </summary>
 internal static class VerificacionesMensajeria
 {
     private static int _fallos;
@@ -30,16 +15,10 @@ internal static class VerificacionesMensajeria
     private static readonly string[] _eventos = new string[16384];
     private static int _eventosCantidad;
     private static readonly ISerializadorJson _serializadorArchivo = new SerializadorJson(new MapaTiposJson());
-
     private static string _detalleFallos = string.Empty;
-
     internal static int Fallos => _fallos;
-
     internal static int Verificaciones => _verificaciones;
-
     internal static string DetalleFallos => _detalleFallos;
-
-    /// <summary>Pone los contadores en cero antes de cada grupo.</summary>
     internal static void Reiniciar()
     {
         _fallos = 0;
@@ -53,23 +32,25 @@ internal static class VerificacionesMensajeria
 
     internal static void PruebasSerializacion()
     {
-        Grupo("1. Serialización: el campo tipo viaja y vuelve (los 8 tipos del contrato)");
+        Grupo("1. Serialización: el campo tipo viaja y vuelve (los 9 tipos del contrato)");
 
         SerializadorMensajes serializador = new SerializadorMensajes();
 
         string[] nombres =
         {
             "SOLICITUD_RESERVA", "RESPUESTA_RESERVA", "CONFIRMACION_PEDIDO", "LIBERACION_RESERVA",
-            "ACTUALIZACION_INVENTARIO", "NUEVO_PRODUCTO", "SOLICITUD_SINCRONIZACION", "RESPUESTA_SINCRONIZACION"
+            "ACTUALIZACION_INVENTARIO", "NUEVO_PRODUCTO", "SOLICITUD_SINCRONIZACION", "RESPUESTA_SINCRONIZACION",
+            "ACUSE_CONFIRMACION"
         };
 
         string[] clases =
         {
             "SolicitudReserva", "RespuestaReserva", "ConfirmacionPedido", "LiberacionReserva",
-            "ActualizacionInventario", "NuevoProducto", "SolicitudSincronizacion", "RespuestaSincronizacion"
+            "ActualizacionInventario", "NuevoProducto", "SolicitudSincronizacion", "RespuestaSincronizacion",
+            "AcuseConfirmacion"
         };
 
-        Mensaje[] mensajes = LosOcho();
+        Mensaje[] mensajes = LosNueve();
 
         for (int i = 0; i < mensajes.Length; i++)
         {
@@ -108,6 +89,11 @@ internal static class VerificacionesMensajeria
             "RESPUESTA_SINCRONIZACION: conserva el arreglo de existencias");
         Verificar(sincronizacion.Productos.Length == 1 && sincronizacion.Productos[0].Codigo == "P-1",
             "RESPUESTA_SINCRONIZACION: conserva el arreglo de productos");
+
+        AcuseConfirmacion acuse = (AcuseConfirmacion)serializador.Deserializar(serializador.Serializar(mensajes[8]));
+        Verificar(acuse.IdsAplicadas.Length == 1 && acuse.IdsAplicadas[0] == "R-1" &&
+                 acuse.IdsFallidas.Length == 1 && acuse.IdsFallidas[0] == "R-2",
+            "ACUSE_CONFIRMACION: conserva aplicadas y fallidas");
 
         ConfirmacionPedido confirmacion = (ConfirmacionPedido)serializador.Deserializar(serializador.Serializar(mensajes[2]));
         Verificar(confirmacion.IdsReserva.Length == 2 && confirmacion.IdsReserva[1] == "R-2",
@@ -169,7 +155,7 @@ internal static class VerificacionesMensajeria
         Verificar(intentoBueno && bueno is not null, "IntentarDeserializar devuelve true con un mensaje válido");
     }
 
-    private static Mensaje[] LosOcho()
+    private static Mensaje[] LosNueve()
     {
         return new Mensaje[]
         {
@@ -219,6 +205,12 @@ internal static class VerificacionesMensajeria
                 {
                     new ProductoDto { Codigo = "P-1", Nombre = "Taza", Descripcion = string.Empty, Categoria = "Hogar", Precio = 3.5 }
                 }
+            },
+            new AcuseConfirmacion
+            {
+                IdMensaje = "M-8", SedeOrigen = "ALA", SedeDestino = "SJO",
+                IdPedido = "PED-1", IdsAplicadas = new[] { "R-1" }, IdsFallidas = new[] { "R-2" },
+                Motivo = "Una reserva expiró."
             }
         };
     }
@@ -784,7 +776,7 @@ internal static class VerificacionesMensajeria
         Verificar(RegistroMensajes.ExchangePorDefecto == "convitec", "el exchange es convitec");
         Verificar(RegistroMensajes.CabeceraTipo == "x-convitec-tipo", "la cabecera del tipo conserva su nombre");
 
-        Verificar(RegistroManejadores.CantidadTipos == 8, "la tabla contempla los 8 tipos");
+        Verificar(RegistroManejadores.CantidadTipos == 9, "la tabla contempla los 9 tipos (incluye el acuse de confirmación)");
         Verificar((int)TipoMensaje.SOLICITUD_RESERVA == 0 && (int)TipoMensaje.RESPUESTA_SINCRONIZACION == 7,
             "el enum conserva el orden del contrato (0..7)");
 
@@ -797,10 +789,11 @@ internal static class VerificacionesMensajeria
         todos.AlRegistrarProductoNuevo = _ => true;
         todos.AlSolicitarSincronizacion = _ => true;
         todos.AlRecibirSincronizacion = _ => true;
+        todos.AlRecibirAcuseConfirmacion = _ => true;
 
         RegistroManejadores tabla = todos.ConstruirRegistro();
 
-        Verificar(tabla.TiposAtendidos().Length == 8, "con los 8 delegados la sede atiende los 8 tipos");
+        Verificar(tabla.TiposAtendidos().Length == 9, "con los 9 delegados la sede atiende los 9 tipos");
         Verificar(tabla.Describir(TipoMensaje.SOLICITUD_RESERVA).Contains("SOLICITUD_RESERVA", StringComparison.Ordinal),
             "la descripción identifica el tipo");
         Verificar(tabla.Obtener(TipoMensaje.NUEVO_PRODUCTO) is not null, "la tabla devuelve el manejador del tipo");
@@ -863,13 +856,12 @@ internal static class VerificacionesMensajeria
         Verificar(sjo.Total == 0, "no se aplicó nada (no hay dominio)");
         Verificar(EnLog("dominio todavía no está conectado"), "el registro avisa que falta conectar el dominio");
         Verificar(sjo.Dedup.YaProcesado("SD-1"), "el mensaje se marca como procesado (no se reintenta)");
-        Verificar(sjo.Gestor.ObtenerResumen().TiposAtendidos.Length == 8, "la sede sigue anunciando los 8 tipos");
+        Verificar(sjo.Gestor.ObtenerResumen().TiposAtendidos.Length == 9, "la sede sigue anunciando los 9 tipos");
     }
 
     // =====================================================================================
     // Infraestructura de la batería
     // =====================================================================================
-
     private sealed class Nodo
     {
         public string Codigo = string.Empty;
@@ -878,10 +870,9 @@ internal static class VerificacionesMensajeria
         public ManejadoresSede Manejadores = null!;
         public RegistroDeduplicacion Dedup = null!;
         public GestorMensajes Gestor = null!;
-        public int[] AplicadosPorTipo = new int[8];
+        public int[] AplicadosPorTipo = new int[9];
         public int Total;
     }
-
     private static Nodo CrearNodo(
         string codigo,
         string ruta,
@@ -923,7 +914,6 @@ internal static class VerificacionesMensajeria
 
         return nodo;
     }
-
     private static void ConectarContadores(Nodo nodo)
     {
         nodo.Manejadores.AlSolicitarReserva = _ => Contar(nodo, TipoMensaje.SOLICITUD_RESERVA);
@@ -935,7 +925,6 @@ internal static class VerificacionesMensajeria
         nodo.Manejadores.AlSolicitarSincronizacion = _ => Contar(nodo, TipoMensaje.SOLICITUD_SINCRONIZACION);
         nodo.Manejadores.AlRecibirSincronizacion = _ => Contar(nodo, TipoMensaje.RESPUESTA_SINCRONIZACION);
     }
-
     private static bool Contar(Nodo nodo, TipoMensaje tipo)
     {
         Interlocked.Increment(ref nodo.AplicadosPorTipo[(int)tipo]);
@@ -948,11 +937,9 @@ internal static class VerificacionesMensajeria
         private readonly object _candado = new object();
         private string[] _claves = new string[0];
         private string[] _textos = new string[0];
-
         public bool Conectado { get; private set; }
         public int Confirmadas;
         public int Rechazadas;
-
         public int Publicados
         {
             get
@@ -963,7 +950,6 @@ internal static class VerificacionesMensajeria
                 }
             }
         }
-
         public string Clave(int indice)
         {
             lock (_candado)
@@ -971,7 +957,6 @@ internal static class VerificacionesMensajeria
                 return _claves[indice];
             }
         }
-
         public string Texto(int indice)
         {
             lock (_candado)
@@ -979,49 +964,41 @@ internal static class VerificacionesMensajeria
                 return _textos[indice];
             }
         }
-
         public Task ConectarAsync(Func<EntregaRecibida, Task>? manejador, CancellationToken cancelacion)
         {
             Conectado = true;
             return Task.CompletedTask;
         }
-
         public Task PublicarParaSedeAsync(string codigoSede, string textoJson, CancellationToken cancelacion)
         {
             Anotar(RegistroMensajes.ClaveSede(codigoSede), textoJson);
             return Task.CompletedTask;
         }
-
         public Task PublicarDifusionAsync(string codigoSedeEmisora, string textoJson, CancellationToken cancelacion)
         {
             Anotar(RegistroMensajes.ClaveDifusionDe(codigoSedeEmisora), textoJson);
             return Task.CompletedTask;
         }
-
         public Task ConfirmarAsync(EntregaRecibida entrega, CancellationToken cancelacion)
         {
             Interlocked.Increment(ref Confirmadas);
             return Task.CompletedTask;
         }
-
         public Task RechazarAsync(EntregaRecibida entrega, CancellationToken cancelacion)
         {
             Interlocked.Increment(ref Rechazadas);
             return Task.CompletedTask;
         }
-
         public Task CerrarAsync()
         {
             Conectado = false;
             return Task.CompletedTask;
         }
-
         public ValueTask DisposeAsync()
         {
             Conectado = false;
             return ValueTask.CompletedTask;
         }
-
         private void Anotar(string clave, string texto)
         {
             lock (_candado)
@@ -1037,25 +1014,21 @@ internal static class VerificacionesMensajeria
             }
         }
     }
-
     private static EntregaRecibida Entrega(string json, string origen = "ALA", string clave = "difusion.ALA", bool reentrega = false)
     {
         return new EntregaRecibida(json, clave, origen, reentrega, 1, null);
     }
-
     private static string Ruta(string carpeta, string nombre)
     {
         string directorio = Path.Combine(carpeta, nombre);
         Directory.CreateDirectory(directorio);
         return Path.Combine(directorio, "mensajesProcesados.json");
     }
-
     private static void Grupo(string titulo)
     {
         Console.WriteLine();
         Console.WriteLine(titulo);
     }
-
     private static void Verificar(bool condicion, string descripcion)
     {
         _verificaciones++;
@@ -1068,7 +1041,6 @@ internal static class VerificacionesMensajeria
 
         Console.WriteLine((condicion ? "  OK    " : "  FALLA ") + descripcion);
     }
-
     private static void Log(string nivel, string? texto)
     {
         int indice = Interlocked.Increment(ref _eventosCantidad) - 1;
@@ -1077,7 +1049,6 @@ internal static class VerificacionesMensajeria
             _eventos[indice] = nivel + ": " + (texto ?? string.Empty);
         }
     }
-
     private static bool EnLog(string fragmento)
     {
         int cantidad = Volatile.Read(ref _eventosCantidad);
@@ -1094,8 +1065,6 @@ internal static class VerificacionesMensajeria
         return false;
     }
 }
-
-/// <summary>Los 9 grupos de verificaciones de C como pruebas xUnit.</summary>
 public class PruebasMensajeriaC : IDisposable
 {
     private readonly string _carpeta = Path.Combine(Path.GetTempPath(), "convitec_pruebasC_" + Guid.NewGuid().ToString("N"));
@@ -1105,7 +1074,6 @@ public class PruebasMensajeriaC : IDisposable
         Directory.CreateDirectory(_carpeta);
         VerificacionesMensajeria.Reiniciar();
     }
-
     public void Dispose()
     {
         try
