@@ -12,3 +12,12 @@ input{font:500 13px 'DM Sans';color:#234238;border:1px solid #dce6df;background:
 .aviso{margin-bottom:17px;padding:12px 16px;border-radius:10px;background:#e2f3e9;color:#1d6b4c;font-size:13px}.aviso.error{background:#fbe9e7;color:#a33a2b}
 .mini{padding:6px 10px;font-size:11px}.ok{color:#1d7a55;font-weight:600}.mal{color:#b2432f;font-weight:600}
 .datos{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:14px 0 0;font-size:12.5px}.datos dt{color:#7e8e84}.datos dd{margin:0;color:#234238}
+.salidas-lista{display:grid;gap:14px}.salida-card .card-title{margin-bottom:12px}.acciones-salida{display:flex;gap:8px;margin:12px 0 16px;flex-wrap:wrap}nav{overflow-x:auto;gap:20px;white-space:nowrap}code{background:#f1f5f2;padding:2px 5px;border-radius:4px}
+
+/* ---- Fase 2: pedidos y estadísticas ---- */
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:17px}.kpi{font:800 26px Manrope;color:#17382d}
+.estado-pill{display:inline-block;border-radius:12px;padding:3px 9px;font-size:11px;font-weight:600;background:#eef3f0;color:#4d6358}
+.estado-pill.PENDIENTE_RESERVA{background:#fff4e0;color:#9a5d12}.estado-pill.PENDIENTE_ENTREGA{background:#e6f0fb;color:#265e9a}.estado-pill.ENTREGADO{background:#e2f3e9;color:#1d6b4c}
+#lineas-pedido select,#lineas-pedido input{margin:0;width:100%}#lineas-pedido td{vertical-align:middle}#lineas-pedido input{max-width:110px;margin-left:auto}
+.resultado.ok-box{background:#e2f3e9;color:#1d6b4c}.resultado.error-box{background:#fbe9e7;color:#a33a2b}
+@media(max-width:650px){.kpis{grid-template-columns:1fr}}

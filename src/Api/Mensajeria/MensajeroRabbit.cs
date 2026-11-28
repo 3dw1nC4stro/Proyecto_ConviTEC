@@ -66,6 +66,11 @@ public sealed class MensajeroRabbit : IMensajero
             {
                 IConnection conexion = fabrica.CreateConnection($"ConviTEC {_configuracion.Codigo}");
                 conexion.ConnectionShutdown += AlCerrarseLaConexion;
+                if (conexion is IAutorecoveringConnection recuperable)
+                {
+                    recuperable.RecoverySucceeded += AlRecuperarseLaConexion;
+                    recuperable.ConnectionRecoveryError += AlFallarLaRecuperacion;
+                }
 
                 lock (_candado)
                 {
@@ -86,7 +91,7 @@ public sealed class MensajeroRabbit : IMensajero
             {
                 ultimoError = ex;
                 _registro("ADVERTENCIA",
-                    $"[{_configuracion.Codigo}] Intento {intento}/{ReintentosConexion} de conexión a RabbitMQ falló: {ex.Message}");
+                    $"[{_configuracion.Codigo}] Intento {intento}/{ReintentosConexion} de conexión a RabbitMQ falló: {ExplicarFallo(ex)}");
 
                 if (intento < ReintentosConexion)
                 {
@@ -98,7 +103,35 @@ public sealed class MensajeroRabbit : IMensajero
         _conectado = false;
         throw new InvalidOperationException(
             $"No se pudo conectar a RabbitMQ en {_configuracion.Rabbit.Host}:{_configuracion.Rabbit.Puerto} " +
-            $"tras {ReintentosConexion} intentos. Último error: {ultimoError?.Message}", ultimoError);
+            $"tras {ReintentosConexion} intentos. Último error: {(ultimoError is null ? "desconocido" : ExplicarFallo(ultimoError))}", ultimoError);
+    }
+
+    /// <summary>
+    /// RabbitMQ.Client resume TODO fallo de conexión como "None of the specified endpoints were reachable",
+    /// incluido un usuario o clave incorrectos. Aquí se busca la causa real en las excepciones internas
+    /// para que el registro diga qué revisar (red/firewall o credenciales).
+    /// </summary>
+    private string ExplicarFallo(Exception ex)
+    {
+        for (Exception? actual = ex; actual is not null; actual = actual.InnerException)
+        {
+            string texto = actual.Message ?? string.Empty;
+            if (actual is AuthenticationFailureException
+                || texto.IndexOf("ACCESS_REFUSED", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                string pista = string.Equals(_configuracion.Rabbit.Usuario, "guest", StringComparison.OrdinalIgnoreCase)
+                    ? " El usuario 'guest' solo puede conectarse desde la misma computadora que RabbitMQ: cree otro usuario (vea el README)."
+                    : " Verifique que el usuario exista en RabbitMQ (rabbitmqctl list_users) y que la clave coincida.";
+                return $"RabbitMQ rechazó el usuario '{_configuracion.Rabbit.Usuario}' (credenciales o permisos).{pista}";
+            }
+            if (actual is SocketException)
+            {
+                return $"no hay conexión de red con {_configuracion.Rabbit.Host}:{_configuracion.Rabbit.Puerto} ({texto}). " +
+                       "Revise que RabbitMQ esté encendido, la IP y el firewall (puerto 5672).";
+            }
+        }
+        string interno = ex.InnerException is null ? string.Empty : " → " + ex.InnerException.Message;
+        return ex.Message + interno;
     }
 
     public void DeclararTopologia()
@@ -262,6 +295,11 @@ public sealed class MensajeroRabbit : IMensajero
                 try
                 {
                     conexion.ConnectionShutdown -= AlCerrarseLaConexion;
+                    if (conexion is IAutorecoveringConnection recuperable)
+                    {
+                        recuperable.RecoverySucceeded -= AlRecuperarseLaConexion;
+                        recuperable.ConnectionRecoveryError -= AlFallarLaRecuperacion;
+                    }
                     if (conexion.IsOpen)
                     {
                         conexion.Close(TimeSpan.FromSeconds(5));
@@ -369,6 +407,16 @@ public sealed class MensajeroRabbit : IMensajero
         }
     }
 
+    /// <summary>
+    /// Se cerró la conexión (por ejemplo, RabbitMQ se detuvo). No se reconecta a mano: el cliente tiene
+    /// AutomaticRecoveryEnabled y reintenta cada NetworkRecoveryInterval (5 s) hasta que el broker vuelve;
+    /// con TopologyRecoveryEnabled restaura el exchange, la cola, los enlaces, los canales y el consumidor.
+    /// Mientras tanto la sede queda en modo autónomo.
+    /// </summary>
+    /// <remarks>
+    /// Antes se hacía UN intento propio a los 3 s: si el broker tardaba más en volver (un reinicio de Docker
+    /// tarda de 5 a 15 s) fallaba y la sede quedaba marcada como desconectada para siempre.
+    /// </remarks>
     private void AlCerrarseLaConexion(object? remitente, ShutdownEventArgs argumentos)
     {
         if (_cerrando)
@@ -377,36 +425,37 @@ public sealed class MensajeroRabbit : IMensajero
         }
 
         _conectado = false;
-        _registro("ADVERTENCIA",
-            $"[{_configuracion.Codigo}] La conexión con RabbitMQ se cerró ({argumentos.ReplyCode}: {argumentos.ReplyText}). " +
-            "El cliente intentará reconectarse automáticamente.");
-
         if (argumentos.Initiator == ShutdownInitiator.Application)
         {
             return;
         }
 
-        // Reconexión: se vuelve a declarar la topología y a consumir, sin bloquear el hilo del evento.
-        Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(EsperaEntreIntentos).ConfigureAwait(false);
-                if (_cerrando)
-                {
-                    return;
-                }
+        _registro("ADVERTENCIA",
+            $"[{_configuracion.Codigo}] La conexión con RabbitMQ se cerró ({argumentos.ReplyCode}: {argumentos.ReplyText}). " +
+            "Modo autónomo: el cliente reintenta cada 5 s hasta que RabbitMQ vuelva.");
+    }
 
-                DeclararTopologia();
-                IniciarConsumo();
-                _conectado = true;
-                _registro("INFO", $"[{_configuracion.Codigo}] Reconectado a RabbitMQ y consumiendo de nuevo.");
-            }
-            catch (Exception ex)
-            {
-                _registro("ERROR", $"[{_configuracion.Codigo}] No se pudo reconectar a RabbitMQ: {ex.Message}");
-            }
-        });
+    /// <summary>El cliente recuperó la conexión, la cola y el consumidor: la sede vuelve a comunicarse.</summary>
+    private void AlRecuperarseLaConexion(object? remitente, EventArgs argumentos)
+    {
+        if (_cerrando)
+        {
+            return;
+        }
+
+        _conectado = true;
+        _registro("INFO", $"[{_configuracion.Codigo}] Reconectado a RabbitMQ: cola y consumidor restaurados.");
+    }
+
+    private void AlFallarLaRecuperacion(object? remitente, ConnectionRecoveryErrorEventArgs argumentos)
+    {
+        if (_cerrando)
+        {
+            return;
+        }
+
+        _registro("DEBUG",
+            $"[{_configuracion.Codigo}] RabbitMQ todavía no responde; se reintentará en 5 s ({ExplicarFallo(argumentos.Exception)}).");
     }
 
     private void CerrarCanalesSinCandado()

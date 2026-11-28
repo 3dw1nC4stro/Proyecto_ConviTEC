@@ -3,6 +3,7 @@ using Api.Mensajeria;
 using ConviTEC.Dominio;
 using ConviTEC.Estructuras;
 using Nucleo;
+using Persistencia;
 
 namespace Api.Servicios;
 
@@ -27,7 +28,7 @@ public sealed class ServicioInventario
     private readonly int _ttlReservaSegundos;
     private readonly Action<string, string?> _registro;
 
-    /// <summary>Respuestas a reservas que ESTA sede pidió (demostración hasta que exista ServicioPedidos, fase 2).</summary>
+    /// <summary>Respuestas a reservas que ESTA sede pidió desde la pestaña Reservas (demostración del protocolo).</summary>
     private readonly ListaEnlazada<RespuestaReserva> _respuestas = new ListaEnlazada<RespuestaReserva>();
 
     public ServicioInventario(
@@ -122,7 +123,7 @@ public sealed class ServicioInventario
         {
             if (Local.Buscar(producto.Codigo) is null)
             {
-                Local.AgregarProducto(producto, primeraVez ? CantidadSemilla(semillaInventario, producto.Codigo) : 0);
+                Local.AgregarProducto(producto, primeraVez ? CantidadSemilla(semillaInventario, producto.Codigo) : 0, VersionInicial());
             }
         });
 
@@ -177,7 +178,7 @@ public sealed class ServicioInventario
 
         var producto = new Producto(Catalogo.GenerarCodigo(_codigoSede), nombre, descripcion, categoria, precio);
         Catalogo.Agregar(producto);
-        Local.AgregarProducto(producto, cantidadInicial);
+        Local.AgregarProducto(producto, cantidadInicial, VersionInicial());
         Guardar();
 
         Publicar(new NuevoProducto
@@ -218,6 +219,15 @@ public sealed class ServicioInventario
         Publicar(CrearRespuestaSincronizacion(string.Empty));
     }
 
+    public void NotificarCambioLocal(string codigo)
+    {
+        if (string.IsNullOrWhiteSpace(codigo))
+        {
+            return;
+        }
+        DifundirExistencia(codigo.Trim());
+    }
+
     // =====================================================================
     // MENSAJES ENTRANTES (se registran en ManejadoresSede)
     // =====================================================================
@@ -241,7 +251,19 @@ public sealed class ServicioInventario
 
         if (aceptada)
         {
-            Guardar();
+            // si el disco falla, la reserva NO puede quedar solo en memoria (el solicitante esperaría
+            // el timeout completo para nada). Se revierte y se responde el rechazo con el motivo real.
+            try
+            {
+                Guardar();
+            }
+            catch (ErrorPersistenciaException ex)
+            {
+                Local.LiberarReserva(solicitud.IdReserva);
+                aceptada = false;
+                motivo = "La sede " + _codigoSede + " no pudo guardar la reserva: " + ex.Message;
+                _registro("ERROR", $"[{_codigoSede}] Reserva {solicitud.IdReserva} revertida por fallo de persistencia: {ex.Message}");
+            }
         }
 
         Publicar(new RespuestaReserva
@@ -265,25 +287,44 @@ public sealed class ServicioInventario
     public bool AtenderConfirmacion(ConfirmacionPedido confirmacion)
     {
         string[] ids = confirmacion.IdsReserva ?? Array.Empty<string>();
-        bool hubo = false;
+        var aplicadas = new ListaArreglo<string>();
+        var fallidas = new ListaArreglo<string>();
+
         for (int i = 0; i < ids.Length; i++)
         {
             Reserva? reserva = Local.BuscarReservaActiva(ids[i]);
             if (reserva is null || !Local.ConfirmarDescuento(ids[i]))
             {
+                fallidas.Agregar(ids[i]);
                 _registro("ADVERTENCIA",
                     $"[{_codigoSede}] Confirmación del pedido {confirmacion.IdPedido}: la reserva {ids[i]} no está activa (¿expiró?).");
                 continue;
             }
 
-            hubo = true;
+            aplicadas.Agregar(ids[i]);
             DifundirExistencia(reserva.CodigoProducto, guardar: false);
         }
 
-        if (hubo)
+        if (aplicadas.Tamano > 0)
         {
             Guardar();
         }
+
+        if (!string.IsNullOrWhiteSpace(confirmacion.SedeOrigen))
+        {
+            string motivo = fallidas.Tamano == 0
+                ? "Confirmación aplicada."
+                : $"{fallidas.Tamano} reserva(s) ya no estaban activas en {_codigoSede} (probablemente expiraron).";
+            Publicar(new AcuseConfirmacion
+            {
+                SedeDestino = confirmacion.SedeOrigen,
+                IdPedido = confirmacion.IdPedido,
+                IdsAplicadas = aplicadas.AArreglo(),
+                IdsFallidas = fallidas.AArreglo(),
+                Motivo = motivo
+            });
+        }
+
         return true;
     }
 
@@ -375,8 +416,8 @@ public sealed class ServicioInventario
     }
 
     /// <summary>
-    /// Respuesta a una reserva que pidió ESTA sede. Por ahora solo se cierra el plazo y se recuerda
-    /// para la demostración; ServicioPedidos (fase 2) decidirá si confirma o cancela el pedido.
+    /// Respuesta a una reserva que pidió ESTA sede: se cierra el plazo y se recuerda para la demostración.
+    /// Las reservas de pedidos las decide ServicioPedidos, que se encadena a este mismo manejador.
     /// </summary>
     public bool RegistrarRespuestaReserva(RespuestaReserva respuesta)
     {
@@ -390,7 +431,7 @@ public sealed class ServicioInventario
     }
 
     // =====================================================================
-    // DEMOSTRACIÓN DE RESERVAS ENTRE SEDES (hasta que exista ServicioPedidos, fase 2)
+    // DEMOSTRACIÓN DE RESERVAS ENTRE SEDES 
     // =====================================================================
 
     public RespuestaReserva[] UltimasRespuestas() => _respuestas.AArreglo();
@@ -497,6 +538,18 @@ public sealed class ServicioInventario
     // AUXILIARES
     // =====================================================================
 
+    /// <summary>
+    /// Versión con la que nace un item de esta sede: milisegundos desde 1970 según el reloj de la sede.
+    /// Cada cambio sube la versión de 1 en 1 (SUP-05), mucho más lento que el reloj; por eso un item creado
+    /// después (por ejemplo, tras borrar la carpeta datos/ de la sede) siempre supera a las versiones viejas
+    /// que las demás sedes guardaron, y la regla de DEC-19 no lo ignora (SUP-11).
+    /// </summary>
+    private long VersionInicial()
+    {
+        DateTime ahora = _reloj.AhoraUtc;
+        return ahora <= DateTime.UnixEpoch ? 0 : (long)(ahora - DateTime.UnixEpoch).TotalMilliseconds;
+    }
+
     private bool IncorporarProducto(string codigo, string nombre, string descripcion, string categoria, double precio)
     {
         if (string.IsNullOrWhiteSpace(codigo) || Catalogo.Contiene(codigo))
@@ -508,7 +561,7 @@ public sealed class ServicioInventario
         {
             var producto = new Producto(codigo, nombre, descripcion, categoria, precio);
             Catalogo.Agregar(producto);
-            Local.AgregarProducto(producto, 0);
+            Local.AgregarProducto(producto, 0, VersionInicial());
             ActualizarGlobalPropio(producto.Codigo);
             return true;
         }

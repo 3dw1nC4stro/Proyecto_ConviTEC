@@ -7,6 +7,7 @@ namespace Api.Mensajeria;
 [JsonDerivedType(typeof(SolicitudReserva), "SOLICITUD_RESERVA")]
 [JsonDerivedType(typeof(RespuestaReserva), "RESPUESTA_RESERVA")]
 [JsonDerivedType(typeof(ConfirmacionPedido), "CONFIRMACION_PEDIDO")]
+[JsonDerivedType(typeof(AcuseConfirmacion), "ACUSE_CONFIRMACION")]
 [JsonDerivedType(typeof(LiberacionReserva), "LIBERACION_RESERVA")]
 [JsonDerivedType(typeof(ActualizacionInventario), "ACTUALIZACION_INVENTARIO")]
 [JsonDerivedType(typeof(NuevoProducto), "NUEVO_PRODUCTO")]
@@ -22,6 +23,7 @@ public abstract class Mensaje
             if (this is SolicitudReserva) return TipoMensaje.SOLICITUD_RESERVA;
             if (this is RespuestaReserva) return TipoMensaje.RESPUESTA_RESERVA;
             if (this is ConfirmacionPedido) return TipoMensaje.CONFIRMACION_PEDIDO;
+            if (this is AcuseConfirmacion) return TipoMensaje.ACUSE_CONFIRMACION;
             if (this is LiberacionReserva) return TipoMensaje.LIBERACION_RESERVA;
             if (this is ActualizacionInventario) return TipoMensaje.ACTUALIZACION_INVENTARIO;
             if (this is NuevoProducto) return TipoMensaje.NUEVO_PRODUCTO;
@@ -59,6 +61,15 @@ public sealed class ConfirmacionPedido : Mensaje
     public string IdPedido { get; set; } = string.Empty;
     public string[] IdsReserva { get; set; } = Array.Empty<string>();
 }
+
+public sealed class AcuseConfirmacion : Mensaje
+{
+    public string IdPedido { get; set; } = string.Empty;
+    public string[] IdsAplicadas { get; set; } = Array.Empty<string>();
+    public string[] IdsFallidas { get; set; } = Array.Empty<string>();
+    public string Motivo { get; set; } = string.Empty;
+}
+
 public sealed class LiberacionReserva : Mensaje
 {
     public string IdPedido { get; set; } = string.Empty;
@@ -77,7 +88,6 @@ public sealed class ProductoDto
 
 public sealed class ActualizacionInventario : Mensaje
 {
-    // ExistenciaDto es el del dominio (ConviTEC.Dominio): un solo contrato para inventario y mensajería.
     public ExistenciaDto Existencia { get; set; } = new ExistenciaDto();
 }
 

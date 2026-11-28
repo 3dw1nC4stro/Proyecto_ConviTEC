@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Api.Configuracion;
 using Api.Concurrencia;
 using Api.Mensajeria;
+using Api.Salidas;
 using Api.Servicios;
 using ConviTEC.Dominio;
 using ConviTEC.Estructuras;
@@ -33,12 +34,19 @@ public sealed class SedeConviTEC : IAsyncDisposable
     private readonly ServiciosSede _servicios;
     private readonly FabricaMensajes _fabrica;
     private readonly ServicioInventario _inventario;
+    private readonly AsignadorSedes _asignador;
+    private readonly ServicioPedidos _pedidos;
+    private GestorSalidas? _salidas;
+    private readonly ServicioEstadisticas _estadisticas;
+    private ConexionPedidosSalidas? _conexionSalidas;
+    private string _errorSalidas = "Las salidas todavía no se cargaron.";
     private IRegistroProcesados? _registroProcesados;
     private MotorRutas? _rutas;
     private string _errorRutas = "El grafo de rutas todavía no se cargó.";
     private IReloj _reloj;
     private volatile EstadoSede _estado = EstadoSede.Iniciando;
     private bool _iniciada;
+    private bool _estuvoDesconectada;
     private int _disparosProcesados;
     private int _mensajesProcesados;
     private int _peticionesProcesadas;
@@ -69,6 +77,34 @@ public sealed class SedeConviTEC : IAsyncDisposable
             configuracion.TtlReservaSegundos,
             Registrar);
         _inventario.RegistrarEn(_servicios.Manejadores);
+
+        // Pedidos: el asignador lee el global (eventualmente consistente) pero, para la sede propia,
+        // el inventario local real. El servicio se encadena a los manejadores de inventario.
+        _asignador = new AsignadorSedes(
+            configuracion.Codigo,
+            codigo => _inventario.Global.SedesConStock(codigo),
+            codigo => _inventario.Catalogo.Buscar(codigo),
+            codigo => _inventario.Local.Buscar(codigo)?.Disponible() ?? -1);
+
+        _pedidos = new ServicioPedidos(
+            configuracion.Codigo,
+            () => _rutas,
+            _asignador,
+            _inventario,
+            new AlmacenPedidosJson(configuracion.RutaDirectorioDatos, Serializador, Registrar),
+            () => _servicios.Mensajes,
+            new RelojDeSede(this),
+            Registrar,
+            configuracion.VerticeGrafo);
+        _pedidos.RegistrarEn(_servicios.Manejadores);
+
+        // Estadísticas (A): leen las ventas de ServicioPedidos y los recorridos de GestorSalidas.
+        _estadisticas = new ServicioEstadisticas(
+            _pedidos,
+            () => _salidas,
+            codigo => _inventario.Catalogo.Buscar(codigo),
+            () => _reloj.ZonaHoraria);
+
         _programador = new ProgramadorTareas(() => _reloj, EjecutarTareaProgramada, Registrar);
     }
     public string Codigo => _configuracion.Codigo;
@@ -78,6 +114,12 @@ public sealed class SedeConviTEC : IAsyncDisposable
     public IRegistroProcesados? RegistroProcesados => _registroProcesados;
     public ServiciosSede Servicios => _servicios;
     public ServicioInventario Inventario => _inventario;
+    public ServicioPedidos Pedidos => _pedidos;
+
+    /// <summary>Salidas de 11:00 y 15:00 (B). Una sola instancia por sede, conectada con los pedidos.</summary>
+    public GestorSalidas? Salidas => _salidas;
+    public string ErrorSalidas => _errorSalidas;
+    public ServicioEstadisticas Estadisticas => _estadisticas;
 
     /// <summary>Motor de rutas (B). Es de solo lectura después de cargarse, por eso no necesita el candado.</summary>
     public MotorRutas? Rutas => _rutas;
@@ -134,6 +176,36 @@ public sealed class SedeConviTEC : IAsyncDisposable
             }
 
             CargarRutas();
+            CargarSalidas();
+        }
+    }
+
+    /// <summary>
+    /// Crea el único GestorSalidas de la sede (necesita el grafo) y lo conecta con ServicioPedidos:
+    /// pedido confirmado → salida, y entrega → venta.
+    /// </summary>
+    private void CargarSalidas()
+    {
+        if (_rutas is null)
+        {
+            _salidas = null;
+            _errorSalidas = "No se pueden programar salidas sin grafo de rutas: " + _errorRutas;
+            return;
+        }
+
+        try
+        {
+            var repositorio = new RepositorioJson<EstadoSalidas>(
+                _configuracion.RutaDatos("salidas.json"), Serializador, estado => estado.Id, "salidas", registro: Registrar);
+            _salidas = new GestorSalidas(_rutas, _configuracion, _reloj, repositorio);
+            _conexionSalidas = ConexionPedidosSalidas.Conectar(_pedidos, _salidas, Registrar);
+            _errorSalidas = string.Empty;
+        }
+        catch (Exception ex) when (ex is ErrorPersistenciaException or ArgumentException or InvalidOperationException)
+        {
+            _salidas = null;
+            _errorSalidas = "No se pudieron cargar las salidas: " + ex.Message;
+            _registro.LogError("Sede {Codigo}: {Mensaje}", Codigo, _errorSalidas);
         }
     }
 
@@ -149,6 +221,13 @@ public sealed class SedeConviTEC : IAsyncDisposable
         _servicios.ConstruirEstructuras();
         await _servicios.ConectarMensajeriaAsync(_reloj, _registroProcesados).ConfigureAwait(false);
         await _servicios.PublicarSolicitudSincronizacionAsync().ConfigureAwait(false);
+        lock (_candado)
+        {
+            _pedidos.RecuperarAlIniciar();
+            // Pedidos y salidas se guardan en archivos distintos: se dejan coherentes por si la sede
+            // se cerró entre dos guardados.
+            _conexionSalidas?.Sincronizar();
+        }
 
         // Además de pedir el inventario de las demás, la sede anuncia el suyo: así las otras
         // sedes la ven aunque ya estuvieran encendidas.
@@ -263,6 +342,7 @@ public sealed class SedeConviTEC : IAsyncDisposable
 
                 case "VigilanciaReservas":
                     RevisarReservasVencidas();
+                    PonerseAlDiaTrasReconectar();
                     frecuente = true;
                     break;
 
@@ -279,6 +359,30 @@ public sealed class SedeConviTEC : IAsyncDisposable
         }
     }
     
+    /// <summary>
+    /// Si RabbitMQ se cayó y volvió, la sede se pone al día: anuncia su inventario (los cambios que hizo durante
+    /// la caída no se enviaron) y pide el de las demás (los cambios de ellas tampoco le llegaron).
+    /// Se revisa cada segundo junto con la vigilancia de reservas.
+    /// </summary>
+    private void PonerseAlDiaTrasReconectar()
+    {
+        bool conectada = _servicios.Mensajes?.Conectado ?? false;
+        if (!conectada)
+        {
+            _estuvoDesconectada = _iniciada;
+            return;
+        }
+        if (!_estuvoDesconectada)
+        {
+            return;
+        }
+
+        _estuvoDesconectada = false;
+        _inventario.AnunciarInventario();
+        _servicios.Mensajes!.Publicar(_fabrica.SolicitudSincronizacionSede(string.Empty, Codigo));
+        _registro.LogInformation("Sede {Codigo}: RabbitMQ volvió; inventario anunciado y sincronización pedida.", Codigo);
+    }
+
     public string[] ValidarRutas()
     {
         string[] avisos = new string[3];
@@ -322,7 +426,8 @@ public sealed class SedeConviTEC : IAsyncDisposable
                 PeticionesProcesadas = Volatile.Read(ref _peticionesProcesadas),
                 DisparosProcesados = Volatile.Read(ref _disparosProcesados),
                 ProximoDisparo = _programador.DescribirProximoDisparo(),
-                Mensajeria = _servicios.Mensajes?.ObtenerResumen()
+                Mensajeria = _servicios.Mensajes?.ObtenerResumen(),
+                Pedidos = _pedidos.Resumen()
             };
         }
     }
@@ -444,6 +549,8 @@ public sealed class SedeConviTEC : IAsyncDisposable
             _registro.LogWarning(
                 "Reserva vencida {Reserva} del pedido {Pedido} en la sede proveedora {Proveedora} ({Cantidad} u.).",
                 vencidas[i].IdReserva, vencidas[i].IdPedido, vencidas[i].SedeProveedora, vencidas[i].Cantidad);
+
+            _pedidos.AlVencerReserva(vencidas[i]);
         }
     }
 
@@ -539,4 +646,5 @@ public sealed class EstadoSedeResumen
     public int DisparosProcesados { get; set; }
     public string ProximoDisparo { get; set; } = string.Empty;
     public ResumenMensajeria? Mensajeria { get; set; }
+    public ResumenPedidos? Pedidos { get; set; }
 }

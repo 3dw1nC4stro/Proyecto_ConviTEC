@@ -50,23 +50,40 @@ public sealed class RepositorioJson<T> : IRepositorio<T>
     public void Guardar(T[] elementos)
     {
         T[] seguro = elementos ?? Array.Empty<T>();
+        string contenido;
 
-        // Se serializa FUERA del candado: el disco solo se bloquea el tiempo mínimo indispensable.
-        string contenido = _serializador.SerializarArreglo(seguro);
-
+        // Se serializa DENTRO del candado: si dos hilos guardan a la vez, el que llega último no puede
+        // terminar escribiendo una foto (snapshot) vieja que se serializó antes que la del otro.
         lock (_candadoArchivo)
         {
-            try
-            {
-                _escritor.EscribirTextoAtomico(RutaArchivo, contenido);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new ErrorEscrituraException(RutaArchivo, ex.Message, ex);
-            }
+            contenido = SerializarSeguro(seguro);
+            EscribirSeguro(contenido);
         }
 
         Registrar("INFO", $"[{Nombre}] Se guardaron {seguro.Length} registro(s) en '{Path.GetFileName(RutaArchivo)}'.");
+    }
+    private string SerializarSeguro(T[] elementos)
+    {
+        try
+        {
+            return _serializador.SerializarArreglo(elementos);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            throw new ErrorEscrituraException(RutaArchivo, "los datos no se pudieron serializar: " + ex.Message, ex);
+        }
+    }
+
+    private void EscribirSeguro(string contenido)
+    {
+        try
+        {
+            _escritor.EscribirTextoAtomico(RutaArchivo, contenido);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ErrorEscrituraException(RutaArchivo, ex.Message, ex);
+        }
     }
 
     public void GuardarElemento(T elemento)
@@ -96,15 +113,7 @@ public sealed class RepositorioJson<T> : IRepositorio<T>
                 nuevos[actuales.Length] = elemento;
             }
 
-            string contenido = _serializador.SerializarArreglo(nuevos);
-            try
-            {
-                _escritor.EscribirTextoAtomico(RutaArchivo, contenido);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new ErrorEscrituraException(RutaArchivo, ex.Message, ex);
-            }
+            EscribirSeguro(SerializarSeguro(nuevos));
         }
 
         Registrar("INFO", $"[{Nombre}] Se persistió el registro '{clave}'.");
@@ -221,6 +230,12 @@ public sealed class RepositorioJson<T> : IRepositorio<T>
             string respaldo = ResguardarCorrupto(ex.Message);
             Registrar("ERROR", $"[{Nombre}] Archivo corrupto. Respaldo creado en '{Path.GetFileName(respaldo)}'.");
             throw new ArchivoCorruptoException(RutaArchivo, respaldo, ex.Message, ex);
+        }
+        catch (ArgumentException ex)
+        {
+            string respaldo = ResguardarCorrupto("registro inválido: " + ex.Message);
+            Registrar("ERROR", $"[{Nombre}] Archivo con un registro inválido. Respaldo en '{Path.GetFileName(respaldo)}'.");
+            throw new ArchivoCorruptoException(RutaArchivo, respaldo, "registro inválido: " + ex.Message, ex);
         }
         catch (TypeLoadException ex)
         {
@@ -519,6 +534,11 @@ public sealed class RepositorioDocumentoJson<T> : IRepositorio<T> where T : clas
         {
             string respaldo = ResguardarCorrupto(ex.Message);
             throw new ArchivoCorruptoException(RutaArchivo, respaldo, ex.Message, ex);
+        }
+        catch (ArgumentException ex)
+        {
+            string respaldo = ResguardarCorrupto("documento inválido: " + ex.Message);
+            throw new ArchivoCorruptoException(RutaArchivo, respaldo, "documento inválido: " + ex.Message, ex);
         }
     }
 

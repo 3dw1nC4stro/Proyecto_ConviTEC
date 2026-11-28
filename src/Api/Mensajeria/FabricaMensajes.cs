@@ -39,7 +39,6 @@ public sealed class FabricaMensajes
 
         _contadorSegundo++;
         _secuencia++;
-
         return _codigoSede + "-" + segundo + "-" + _secuencia.ToString("D6") + "-" + _contadorSegundo.ToString("D3");
     }
 
@@ -82,6 +81,22 @@ public sealed class FabricaMensajes
             SedeDestino = sedeDestino ?? string.Empty,
             IdPedido = idPedido ?? string.Empty,
             IdsReserva = idsReserva ?? Array.Empty<string>()
+        };
+
+        Completar(mensaje);
+        return mensaje;
+    }
+
+    public AcuseConfirmacion AcuseConfirmacion(string sedeDestino, string idPedido, string[] idsAplicadas,
+                                               string[] idsFallidas, string motivo)
+    {
+        AcuseConfirmacion mensaje = new AcuseConfirmacion
+        {
+            SedeDestino = sedeDestino ?? string.Empty,
+            IdPedido = idPedido ?? string.Empty,
+            IdsAplicadas = idsAplicadas ?? Array.Empty<string>(),
+            IdsFallidas = idsFallidas ?? Array.Empty<string>(),
+            Motivo = motivo ?? string.Empty
         };
 
         Completar(mensaje);

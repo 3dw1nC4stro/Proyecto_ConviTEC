@@ -13,10 +13,12 @@
   <nav id="menu">
     <a href="#inventario" data-seccion="inventario">Inventario local</a>
     <a href="#catalogo" data-seccion="catalogo">Catálogo global</a>
+    <a href="#pedidos" data-seccion="pedidos">Pedidos</a>
+    <a href="#salidas" data-seccion="salidas">Salidas</a>
+    <a href="#estadisticas" data-seccion="estadisticas">Ventas y estadísticas</a>
     <a href="#rutas" data-seccion="rutas">Rutas</a>
     <a href="#reservas" data-seccion="reservas">Reservas</a>
     <a href="#estado" data-seccion="estado">Estado</a>
-    <span>Pedidos y estadísticas: fase 2</span>
   </nav>
   <main>
     <div id="aviso" class="aviso oculto"></div>
@@ -78,7 +80,7 @@
 
     <!-- ===================== RESERVAS ENTRE SEDES ===================== -->
     <section data-panel="reservas" class="oculto">
-      <div class="intro"><div><p class="eyebrow">MENSAJERÍA</p><h1>Reservas entre sedes</h1><p>Prueba del protocolo de reservas. El registro completo de pedidos llega en la fase 2.</p></div></div>
+      <div class="intro"><div><p class="eyebrow">MENSAJERÍA</p><h1>Reservas entre sedes</h1><p>Prueba manual del protocolo de reservas. Los pedidos (pestaña Pedidos) usan este mismo protocolo de forma automática.</p></div></div>
       <article class="card">
         <div class="card-title"><div><p class="eyebrow">SOLICITUD</p><h2>Pedir una reserva a otra sede</h2></div><span class="icon">⇄</span></div>
         <form id="form-reserva" class="fila-form">
@@ -102,6 +104,77 @@
         <article class="card"><h2>Sede</h2><dl id="datos-sede" class="datos"></dl></article>
         <article class="card"><h2>Mensajería</h2><dl id="datos-mensajeria" class="datos"></dl></article>
       </div>
+    </section>
+
+    <!-- ===================== PEDIDOS ===================== -->
+    <section data-panel="pedidos" class="oculto">
+      <div class="intro"><div><p class="eyebrow">PEDIDOS</p><h1>Realizar y consultar pedidos</h1><p>Se valida la ruta al destino y la disponibilidad en todas las sedes; si algo falla, el pedido completo se rechaza con el motivo.</p></div><button class="secundario" id="refrescar-pedidos">Actualizar</button></div>
+      <article class="card">
+        <div class="card-title"><div><p class="eyebrow">NUEVO PEDIDO</p><h2>Realizar un pedido</h2></div><span class="icon">🛒</span></div>
+        <form id="form-pedido">
+          <div class="fila-form">
+            <label>Punto de entrega<select id="pedido-destino" required></select></label>
+          </div>
+          <table class="espacio"><thead><tr><th>Producto</th><th class="num">Disponible (todas las sedes)</th><th class="num">Cantidad</th><th></th></tr></thead>
+            <tbody id="lineas-pedido"></tbody></table>
+          <div class="acciones-salida">
+            <button type="button" class="secundario" id="agregar-linea">＋ Agregar producto</button>
+            <button type="submit" id="enviar-pedido">Registrar pedido</button>
+          </div>
+        </form>
+        <div id="resultado-pedido" class="resultado muted">El resultado del pedido aparece aquí. Si necesita productos de otras sedes, la respuesta tarda unos segundos (máximo 30 s).</div>
+      </article>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">POR ENTREGAR</p><h2>Pedidos pendientes</h2></div></div>
+        <table><thead><tr><th>Pedido</th><th>Estado</th><th>Destino</th><th>Productos</th><th>Salida</th><th class="num">Total</th></tr></thead><tbody id="tabla-pendientes"></tbody></table>
+      </article>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">HISTORIAL</p><h2>Todos los pedidos de la sede</h2></div></div>
+        <table><thead><tr><th>Pedido</th><th>Fecha</th><th>Estado</th><th>Destino</th><th>Productos</th><th class="num">Total</th></tr></thead><tbody id="tabla-historial"></tbody></table>
+      </article>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">RECHAZADOS</p><h2>Rechazos recientes</h2></div></div>
+        <p class="help">Los pedidos rechazados no se guardan en el historial; aquí se muestran los últimos motivos.</p>
+        <table><thead><tr><th>Fecha</th><th>Destino</th><th>Motivo</th></tr></thead><tbody id="tabla-rechazos"></tbody></table>
+      </article>
+    </section>
+
+    <!-- ===================== SALIDAS Y ENTREGAS (parte B) ===================== -->
+    <section data-panel="salidas" class="oculto">
+      <div class="intro"><div><p class="eyebrow">RECORRIDOS</p><h1>Salidas y entregas</h1><p>Avance cada entrega manualmente. La ruta se vuelve a calcular desde la ubicación actual.</p></div><button class="secundario" id="refrescar-salidas">Actualizar</button></div>
+      <article class="card">
+        <div class="card-title"><div><p class="eyebrow">RELOJ DE DEMOSTRACIÓN</p><h2 id="hora-simulada">Hora simulada: cargando...</h2></div></div>
+        <form id="form-reloj" class="fila-form"><label>Fijar fecha y hora<input id="entrada-reloj" type="datetime-local" required></label><button type="submit">Fijar reloj</button><button type="button" class="secundario" id="avanzar-reloj">Avanzar 15 minutos</button></form>
+      </article>
+      <div id="lista-salidas" class="salidas-lista espacio"></div>
+      <article class="card espacio">
+        <div class="card-title"><div><p class="eyebrow">COLA DE ENTREGA</p><h2>Pedidos asignados a salidas</h2></div></div>
+        <table><thead><tr><th>Pedido</th><th>Destino</th><th>Salida</th><th>Estado</th><th class="num">Monto</th></tr></thead><tbody id="tabla-pedidos-salida"></tbody></table>
+      </article>
+    </section>
+
+    <!-- ===================== VENTAS Y ESTADÍSTICAS ===================== -->
+    <section data-panel="estadisticas" class="oculto">
+      <div class="intro"><div><p class="eyebrow">RESULTADOS</p><h1>Ventas y estadísticas</h1><p>Las ventas se registran al entregar cada pedido y cuentan solo para esta sede.</p></div><button class="secundario" id="refrescar-estadisticas">Actualizar</button></div>
+      <div class="kpis">
+        <article class="card"><p class="eyebrow">VENTAS</p><div class="kpi" id="kpi-ventas">0</div></article>
+        <article class="card"><p class="eyebrow">UNIDADES VENDIDAS</p><div class="kpi" id="kpi-unidades">0</div></article>
+        <article class="card"><p class="eyebrow">INGRESOS</p><div class="kpi" id="kpi-ingresos">₡0</div></article>
+      </div>
+      <div class="grid espacio">
+        <article class="card"><div class="card-title"><div><p class="eyebrow">MAYORES INGRESOS</p><h2>Producto estrella</h2></div><span class="icon">★</span></div>
+          <div id="producto-estrella" class="resultado muted">Todavía no hay ventas.</div>
+          <p class="help espacio">Unidades vendidas × precio unitario. Si dos productos empatan, gana el de código menor.</p></article>
+        <article class="card"><div class="card-title"><div><p class="eyebrow">MENOR RENDIMIENTO</p><h2>Peores pedidos</h2></div><span class="icon">↘</span></div>
+          <div id="peor-recorrido" class="resultado muted">Todavía no hay recorridos completados.</div>
+          <p class="help espacio">Rendimiento del recorrido = monto vendido ÷ minutos desde la salida hasta la última entrega.</p></article>
+      </div>
+      <article class="card espacio"><div class="card-title"><div><p class="eyebrow">RANKING</p><h2>Productos más vendidos</h2></div></div>
+        <table><thead><tr><th>#</th><th>Código</th><th>Producto</th><th class="num">Unidades</th><th class="num">Precio</th><th class="num">Ingresos</th></tr></thead><tbody id="tabla-mas-vendidos"></tbody></table></article>
+      <article class="card espacio"><div class="card-title"><div><p class="eyebrow">HISTORIAL</p><h2>Historial de ventas</h2></div></div>
+        <table><thead><tr><th>Fecha</th><th>Venta</th><th>Pedido</th><th>Destino</th><th>Productos</th><th class="num">Unidades</th><th class="num">Monto</th></tr></thead><tbody id="tabla-ventas"></tbody></table></article>
+      <article class="card espacio"><div class="card-title"><div><p class="eyebrow">RECORRIDOS</p><h2>Recorridos completados</h2></div></div>
+        <table><thead><tr><th>Salida</th><th>Inicio</th><th class="num">Monto</th><th class="num">Tiempo</th><th class="num">Rendimiento</th><th>Pedidos</th></tr></thead><tbody id="tabla-recorridos"></tbody></table></article>
     </section>
 
     <footer>ConviTEC <span>·</span> Inventario distribuido y sistema de pedidos</footer>
