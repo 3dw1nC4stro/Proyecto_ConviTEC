@@ -2,28 +2,30 @@
 
 Proyecto 2 · CE1103 Algoritmos y Estructuras de Datos 1 · Instituto Tecnológico de Costa Rica.
 
-Cuatro sedes independientes (Liberia, Alajuela, San José y Limón) administran su inventario y se comunican
-por paso de mensajes con **RabbitMQ**. Cada sede tiene backend en C# (.NET 8), frontend web y archivos locales.
-Todas las colecciones y algoritmos (listas, cola, árbol AVL, merge sort, Dijkstra) son implementaciones propias.
+Cuatro sedes independientes (Liberia, Alajuela, San José y Limón) administran su inventario, registran pedidos
+que pueden surtirse desde varias sedes, planifican las entregas de 11:00 y 15:00 con Dijkstra y llevan sus ventas
+y estadísticas. Se comunican por paso de mensajes con **RabbitMQ**. Cada sede tiene backend en C# (.NET 8),
+frontend web y archivos locales. Todas las colecciones y algoritmos (listas, cola, árbol AVL, merge sort,
+Dijkstra) son implementaciones propias.
 
 ## Estructura de la solución
 
 | Proyecto | Responsable | Contenido |
 |---|---|---|
 | `src/ConviTEC.Estructuras` | A | `ILista`, `ListaArreglo`, `ListaEnlazada`, `Cola`, `IIndice`, `ArbolAVL`, `Ordenador` (merge sort) |
-| `src/ConviTEC.Dominio` | A | `Producto`, `Catalogo` (AVL), `ItemInventario`, `InventarioLocal` (reservas), `InventarioGlobal` (versiones) |
+| `src/ConviTEC.Dominio` | A, C | Inventario (A): `Producto`, `Catalogo` (AVL), `ItemInventario`, `InventarioLocal`, `InventarioGlobal`. Pedidos y ventas (C): `Pedido`, `DetallePedido`, `GestorPedidos`, `Venta`, `RegistroVentas`. Estadísticas (A): `EstadisticasVentas` |
 | `src/ConviTEC.Rutas` | B | Lectores de rutas (lista y matriz), `GrafoMatriz`, Dijkstra, recorrido voraz (`MotorRutas`) |
 | `src/Nucleo` | C | Reloj del sistema y simulado, utilidades de fecha |
 | `src/Persistencia` | C | Repositorios JSON con escritura atómica y respaldo de archivos corruptos |
-| `src/Api` | C (+ integración) | Sede, RabbitMQ, mensajes, deduplicación, servicios, controladores REST y frontend (`wwwroot`, de B) |
-| `pruebas/ConviTEC.Pruebas` | Todos | 196 pruebas xUnit: estructuras y dominio (A), rutas (B), mensajería (C, 211 verificaciones), persistencia, configuración e integración entre sedes |
+| `src/Api` | B, C, A | Sede, RabbitMQ y mensajes (C); `ServicioPedidos` y `AsignadorSedes` (C); `GestorSalidas` (B); `ServicioInventario`, `ConexionPedidosSalidas` y `ServicioEstadisticas` (A); controladores REST y frontend `wwwroot` (B, A) |
+| `pruebas/ConviTEC.Pruebas` | Todos | 279 pruebas xUnit: estructuras, dominio y estadísticas (A), rutas y salidas (B), mensajería, pedidos y persistencia (C) e integración de punta a punta |
 
 ```
 config/config/        Configuración de cada sede (LIB, ALA, SJO, LIM)
 config/rutas/         rutas.json (tabla del enunciado) y rutas_matriz.json (mismo grafo en formato matriz)
 config/semilla/       Catálogo y cantidades iniciales (solo se usan la primera vez)
 datos/<SEDE>/         Archivos que genera cada sede al ejecutarse (no se suben a Git)
-docs/                 Decisiones de diseño (PDF IEEE), supuestos y diagrama UML
+docs/                 Decisiones de diseño (PDF IEEE), supuestos, diagrama UML y documento de diseño
 ```
 
 ## Requisitos
@@ -44,6 +46,8 @@ dotnet build ConviTEC.sln
 dotnet test
 ```
 
+`dotnet test` debe terminar con **279 superadas y 0 con error**.
+
 ## Ejecutar las sedes
 
 Cada sede es un proceso independiente. Abra una terminal por sede, **desde la carpeta raíz del repositorio**:
@@ -58,25 +62,38 @@ dotnet run --project src/Api -- --config config/config/LIM.json    # http://loca
 Abra en el navegador la dirección de cada sede. La API está documentada en `/swagger`.
 
 - **Primera ejecución:** la sede carga el catálogo y sus cantidades desde `config/semilla` y crea `datos/<SEDE>/`.
-- **Reiniciar desde cero:** detenga la sede y borre su carpeta `datos/<SEDE>/`.
+- **Reiniciar desde cero:** detenga la sede y borre su carpeta `datos/<SEDE>/`. Las demás sedes pueden seguir encendidas: verán el inventario nuevo (SUP-11).
 - **Sin RabbitMQ:** la sede arranca igual en *modo autónomo* (funciona con sus archivos y no se comunica).
 
 ### Cuatro sedes en dos computadoras
 
 El enunciado pide al menos dos computadoras. Ejemplo: RabbitMQ, Liberia y Alajuela en la PC1; San José y Limón en la PC2.
+Los pasos 1 y 2 se hacen **una sola vez** en la PC1 (quedan guardados aunque se reinicie).
 
-1. En la PC1, cree un usuario para RabbitMQ (`guest` solo funciona desde la misma computadora):
+1. **PC1 — usuario de RabbitMQ.** `guest` solo puede conectarse desde la misma computadora que RabbitMQ:
    ```bash
    docker exec rabbitmq rabbitmqctl add_user convitec convitec123
    docker exec rabbitmq rabbitmqctl set_permissions -p / convitec ".*" ".*" ".*"
+   docker exec rabbitmq rabbitmqctl list_users        # debe aparecer convitec
    ```
-2. Abra el puerto **5672** en el firewall de la PC1.
-3. En la PC2, edite `config/config/SJO.json` y `config/config/LIM.json`:
+   El usuario vive dentro del contenedor: si se borra el contenedor (`docker rm`), hay que crearlo otra vez.
+2. **PC1 — firewall.** En PowerShell como administrador (`-Profile Any` sirve para cualquier red, también el hotspot de un teléfono):
+   ```powershell
+   New-NetFirewallRule -DisplayName "RabbitMQ ConviTEC" -Direction Inbound -Protocol TCP -LocalPort 5672 -Action Allow -Profile Any
+   ```
+3. **PC1 — IP.** `ipconfig` → "Dirección IPv4" del adaptador Wi-Fi o Ethernet. Cambia en cada red nueva.
+4. **PC2 — prueba de red.** `Test-NetConnection <IP de la PC1> -Port 5672` debe dar `TcpTestSucceeded : True`.
+   Si da `False`, el problema es la red o el firewall (algunas redes aíslan los equipos: use un hotspot).
+5. **PC2 — configuración.** En `config/config/SJO.json` y `LIM.json`:
    ```json
-   "rabbit": { "host": "<IP de la PC1>", "puerto": 5672, "usuario": "convitec", "clave": "convitec123", ... }
+   "rabbit": { "host": "<IP de la PC1>", "puerto": 5672, "usuario": "convitec", "clave": "convitec123", "exchange": "convitec", "prefetch": 1 }
    ```
-   (Haga lo mismo en las sedes de la PC1, con `"host": "localhost"`, si quiere usar el mismo usuario.)
-4. Arranque cada sede en su computadora con el comando de arriba.
+   No suba estos cambios al repositorio.
+6. **Arranque.** Primero RabbitMQ (`docker start rabbitmq`), luego las sedes de la PC1 y por último las de la PC2.
+   Una sede que arranca sin RabbitMQ queda en *modo autónomo* y hay que reiniciarla cuando el broker esté listo.
+
+Si la consola de una sede dice que RabbitMQ *rechazó el usuario*, revise el paso 1 y el bloque `rabbit`;
+si dice que *no hay conexión de red*, revise los pasos 2 a 4.
 
 ### Configuración de una sede (`config/config/SJO.json`)
 
@@ -98,26 +115,40 @@ Si en la defensa cambia el archivo de rutas o las sedes, basta con editar estos 
 |---|---|
 | Inventario local | Productos de la sede (cantidad, reservado, disponible) e incorporar unidades |
 | Catálogo global | Disponible de cada producto en cada sede; registrar productos nuevos |
+| Pedidos | Realizar un pedido (varios productos y punto de entrega), ver su resultado en vivo (hasta 30 s), pendientes, historial completo y rechazos con su motivo |
+| Salidas | Reloj simulado, salidas de 11:00 y 15:00, "Iniciar salida", "Siguiente entrega", "Completar recorrido" y cola de entrega |
+| Ventas y estadísticas | Totales, producto estrella, peores pedidos (peor recorrido), productos más vendidos, historial de ventas y recorridos |
 | Rutas | Camino más corto (Dijkstra) y recorrido voraz de ejemplo |
-| Reservas | Pedir una reserva a otra sede, confirmarla o liberarla (prueba del protocolo) |
+| Reservas | Prueba manual del protocolo de reservas entre sedes |
 | Estado | Conexión con RabbitMQ y contadores de mensajes |
 
-Pedidos, salidas de 11:00 y 15:00, ventas y estadísticas corresponden a la **fase 2**.
+### Flujo de una demostración
+
+1. **Salidas:** fijar el reloj simulado, por ejemplo a las 10:00.
+2. **Pedidos:** registrar un pedido a Heredia con más unidades de las que tiene la sede (se piden a otra sede).
+   El resultado dice qué sede surte cada producto y a qué salida va (antes de las 11:00 → salida de 11:00).
+3. **Salidas:** fijar el reloj a las 11:00, "Iniciar salida" y "Siguiente entrega" hasta terminar.
+4. **Ventas y estadísticas:** aparecen la venta, el producto estrella y el peor recorrido.
 
 ## API principal
 
+La documentación completa está en `/swagger`. Al usarla, escriba las horas sin `Z` (por ejemplo `2026-11-27T10:00:00`):
+la `Z` significa UTC y correría el reloj 6 horas.
+
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/inventario/local` | Inventario de la sede |
-| GET | `/api/inventario/global` | Catálogo global con disponible por sede |
-| POST | `/api/inventario/unidades` | `{ "codigo", "cantidad" }` incorpora unidades y las difunde |
-| POST | `/api/inventario/productos` | Registra un producto nuevo (código `SEDE-P0001`) y lo difunde |
-| GET | `/api/rutas/camino?destino=` | Camino más corto y motivo si no se puede entregar ahí |
-| GET | `/api/rutas/validar?destino=` | ¿Se puede entregar ahí? Con el motivo del rechazo |
-| POST | `/api/rutas/recorrido` | Recorrido voraz para una lista de entregas |
-| POST | `/api/mensajeria/solicitud-reserva` | Pide una reserva a otra sede |
-| POST | `/api/mensajeria/confirmar-reserva?idReserva=` | Confirma: la sede proveedora descuenta |
-| POST | `/api/mensajeria/liberar-reserva?idReserva=` | Libera: la sede proveedora devuelve al disponible |
+| GET | `/api/inventario/local` · `/api/inventario/global` | Inventario de la sede · catálogo global con disponible por sede |
+| POST | `/api/inventario/unidades` · `/api/inventario/productos` | Incorporar unidades · registrar un producto nuevo (código `SEDE-P0001`) |
+| POST | `/api/pedidos` | `{ "destino", "lineas": [{ "codigoProducto", "cantidad" }] }`. 201 si se registró (queda `PENDIENTE_RESERVA`), 409 con el motivo si se rechaza |
+| GET | `/api/pedidos` · `/api/pedidos/{id}` · `/api/pedidos/rechazos` | Pendientes, historial completo y rechazos · un pedido · rechazos recientes |
+| POST | `/api/pedidos/{id}/cancelar` | Cancela un pedido que todavía espera reservas |
+| GET | `/api/salidas` · `/api/salidas/pedidos` · `/api/salidas/recorridos` | Salidas, pedidos asignados y recorridos completados |
+| POST | `/api/salidas/reloj/fijar` · `/api/salidas/reloj/avanzar` | Reloj simulado (`{ "horaLocal" }` · `{ "minutos" }`) |
+| POST | `/api/salidas/{id}/iniciar` · `/siguiente` · `/completar` | Avanzar una salida (la entrega registra la venta) |
+| GET | `/api/estadisticas` · `/api/estadisticas/ventas` · `/api/estadisticas/producto-estrella` | Resumen · historial de ventas · producto estrella (204 si no hay ventas) |
+| GET | `/api/ventas` | Ventas en bruto de la sede |
+| GET | `/api/rutas/camino?destino=` · `/api/rutas/validar?destino=` | Camino más corto · ¿se puede entregar ahí? (con el motivo) |
+| POST | `/api/mensajeria/solicitud-reserva` · `confirmar-reserva` · `liberar-reserva` | Prueba manual del protocolo de reservas |
 | GET | `/api/estado` · `/api/mensajeria/estado` | Diagnóstico de la sede y de la mensajería |
 
 ## Mensajería
@@ -132,5 +163,5 @@ Pedidos, salidas de 11:00 y 15:00, ventas y estadísticas corresponden a la **fa
 
 - `docs/DecisionesConviTEC.pdf`: registro de decisiones de diseño (DEC-01 a DEC-36), formato IEEE.
 - `docs/SUPUESTOS.md`: supuestos del equipo (SUP-xx).
-- `docs/uml_ConviTEC_v2.mmd`: diagrama de clases en Mermaid (se puede ver en https://mermaid.live). Se actualizará al cerrar la fase 2.
-- `docs/CAMBIOS_INTEGRACION.md`: qué se corrigió al unir las partes A, B y C.
+- `docs/UML.md`: **diagrama de clases** (dos vistas que GitHub dibuja directamente) y sus relaciones principales.
+  Fuente completa en `docs/uml_ConviTEC.mmd` e imagen en `docs/uml_ConviTEC.png`.
