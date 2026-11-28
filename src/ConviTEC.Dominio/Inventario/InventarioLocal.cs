@@ -25,14 +25,19 @@ public sealed class InventarioLocal
     // ======================== PRODUCTOS Y UNIDADES ========================
 
     /// <summary>Registra un producto en el inventario de la sede.</summary>
+    /// <param name="versionInicial">
+    /// Versión con la que nace el item (DEC-19). ServicioInventario usa la hora del momento en milisegundos:
+    /// así, si se borran los datos de la sede y vuelve a empezar, sus versiones nuevas siguen siendo mayores
+    /// que las que las demás sedes ya conocían, y sus cambios no se ignoran (SUP-11).
+    /// </param>
     /// <returns>false si el producto ya estaba registrado.</returns>
-    public bool AgregarProducto(Producto producto, int cantidadInicial = 0)
+    public bool AgregarProducto(Producto producto, int cantidadInicial = 0, long versionInicial = 0)
     {
         if (producto is null)
         {
             throw new ArgumentNullException(nameof(producto));
         }
-        return _items.Insertar(producto.Codigo, new ItemInventario(producto, cantidadInicial));
+        return _items.Insertar(producto.Codigo, new ItemInventario(producto, cantidadInicial, 0, versionInicial));
     }
 
     /// <summary>Reconstruye un item leído de los archivos al iniciar la sede (requisito 16).</summary>
