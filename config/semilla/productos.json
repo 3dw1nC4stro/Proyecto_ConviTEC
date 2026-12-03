@@ -1,0 +1,72 @@
+[
+  {
+    "codigo": "P001",
+    "nombre": "Café molido 250 g",
+    "descripcion": "Café 100% costarricense",
+    "categoria": "Bebidas",
+    "precio": 2850
+  },
+  {
+    "codigo": "P002",
+    "nombre": "Agua embotellada 600 ml",
+    "descripcion": "Agua purificada",
+    "categoria": "Bebidas",
+    "precio": 650
+  },
+  {
+    "codigo": "P003",
+    "nombre": "Refresco de cola 2 L",
+    "descripcion": "Bebida gaseosa",
+    "categoria": "Bebidas",
+    "precio": 1450
+  },
+  {
+    "codigo": "P004",
+    "nombre": "Pan cuadrado",
+    "descripcion": "Pan blanco de molde",
+    "categoria": "Panadería",
+    "precio": 1350
+  },
+  {
+    "codigo": "P005",
+    "nombre": "Galletas de vainilla",
+    "descripcion": "Paquete de 6 unidades",
+    "categoria": "Snacks",
+    "precio": 900
+  },
+  {
+    "codigo": "P006",
+    "nombre": "Papas tostadas 150 g",
+    "descripcion": "Sabor natural",
+    "categoria": "Snacks",
+    "precio": 1200
+  },
+  {
+    "codigo": "P007",
+    "nombre": "Leche entera 1 L",
+    "descripcion": "Leche UHT",
+    "categoria": "Lácteos",
+    "precio": 1100
+  },
+  {
+    "codigo": "P008",
+    "nombre": "Queso tierno 500 g",
+    "descripcion": "Queso fresco",
+    "categoria": "Lácteos",
+    "precio": 3200
+  },
+  {
+    "codigo": "P009",
+    "nombre": "Jabón de baño",
+    "descripcion": "Barra de 120 g",
+    "categoria": "Higiene",
+    "precio": 750
+  },
+  {
+    "codigo": "P010",
+    "nombre": "Papel higiénico 4 rollos",
+    "descripcion": "Doble hoja",
+    "categoria": "Higiene",
+    "precio": 1900
+  }
+]

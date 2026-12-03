@@ -1,0 +1,185 @@
+---
+title: ConviTEC · Clases del dominio y estructuras propias
+---
+classDiagram
+direction LR
+
+%% ======================= ESTRUCTURAS PROPIAS (A) =======================
+namespace Estructuras {
+  class ILista~T~ {
+    <<interface>>
+    +Agregar(T) void
+    +Obtener(int) T
+    +Eliminar(T) bool
+    +Contiene(T) bool
+    +Tamano int
+    +Recorrer(Action~T~) void
+    +AArreglo() T[]
+  }
+  class ListaArreglo~T~ {
+    -T[] elementos
+    -int tamano
+  }
+  class ListaEnlazada~T~ {
+    -NodoLista~T~ inicio
+    -NodoLista~T~ fin
+  }
+  class Cola~T~ {
+    -NodoLista~T~ frente
+    -NodoLista~T~ fin
+    +Encolar(T) void
+    +Desencolar() T
+  }
+  class IIndice~T~ {
+    <<interface>>
+    +Insertar(string, T) bool
+    +Actualizar(string, T) bool
+    +IntentarBuscar(string, out T) bool
+    +Eliminar(string) bool
+    +EnOrden() ILista~T~
+  }
+  class ArbolAVL~T~ {
+    -NodoAVL~T~ raiz
+    -RotarDerecha(NodoAVL) NodoAVL
+    -RotarIzquierda(NodoAVL) NodoAVL
+    -Balancear(NodoAVL) NodoAVL
+  }
+  class Ordenador {
+    <<static>>
+    +Ordenar(ILista~T~, IComparador~T~) void
+  }
+  class IComparador~T~ {
+    <<interface>>
+    +Comparar(T, T) int
+  }
+}
+ListaArreglo ..|> ILista
+ListaEnlazada ..|> ILista
+ArbolAVL ..|> IIndice
+Ordenador ..> IComparador
+
+
+%% ======================= DOMINIO: INVENTARIO (A) =======================
+namespace Inventario {
+  class Producto {
+    +string Codigo
+    +string Nombre
+    +string Categoria
+    +double Precio
+  }
+  class Catalogo {
+    -IIndice~Producto~ indice
+    +Agregar(Producto) bool
+    +Buscar(string) Producto
+    +GenerarCodigo(string sede) string
+  }
+  class ItemInventario {
+    +int Cantidad
+    +int CantidadReservada
+    +long Version
+    +Disponible() int
+    +Reservar(int) void
+    +Liberar(int) void
+    +Descontar(int) void
+  }
+  class Reserva {
+    +string IdReserva
+    +string IdPedido
+    +string SedeSolicitante
+    +int Cantidad
+    +EstadoReserva Estado
+    +HaExpirado(int seg, DateTime) bool
+  }
+  class InventarioLocal {
+    -IIndice~ItemInventario~ items
+    -IIndice~Reserva~ reservasActivas
+    +Reservar(Reserva) bool
+    +ConfirmarDescuento(string) bool
+    +LiberarReserva(string) bool
+    +ExpirarReservas(int, DateTime) ILista~Reserva~
+  }
+  class InventarioGlobal {
+    -IIndice~ExistenciaGlobal~ indice
+    +ActualizarExistencia(sede, codigo, cant, version) bool
+    +ReemplazarDeSede(string, ILista~ExistenciaDto~) void
+    +SedesConStock(string) ILista~ExistenciaSede~
+  }
+}
+Catalogo "1" o-- "*" Producto
+InventarioLocal "1" *-- "*" ItemInventario
+InventarioLocal "1" *-- "*" Reserva
+ItemInventario --> Producto
+Catalogo ..> ArbolAVL : IIndice
+InventarioGlobal ..> ArbolAVL : IIndice
+
+
+%% ======================= DOMINIO: PEDIDOS, VENTAS Y ESTADÍSTICAS (C, A) =======================
+namespace PedidosYVentas {
+  class Pedido {
+    +string Id
+    +string SedeOrigen
+    +string Destino
+    +DateTime FechaCreacion
+    +EstadoPedido Estado
+    +string IdSalida
+    +bool EnConflicto
+    +DetallePedido[] Detalles
+    +CalcularTotal() double
+    +TodasReservasAceptadas() bool
+  }
+  class EstadoPedido {
+    <<enumeration>>
+    PENDIENTE_RESERVA
+    PENDIENTE_ENTREGA
+    ENTREGADO
+  }
+  class DetallePedido {
+    +Producto Producto
+    +int Cantidad
+    +string SedeProveedora
+    +string IdReserva
+    +EstadoReserva EstadoReserva
+    +Subtotal() double
+  }
+  class GestorPedidos {
+    -IIndice~Pedido~ enEspera
+    -ILista~Pedido~ pendientesEntrega
+    -IIndice~Pedido~ historial
+    +AgregarEnEspera(Pedido) void
+    +Aceptar(string) bool
+    +Descartar(string) bool
+    +MarcarEntregado(string) bool
+  }
+  class Venta {
+    +string Id
+    +string IdPedido
+    +string IdSalida
+    +DateTime Fecha
+    +DetalleVenta[] Detalles
+    +MontoTotal double
+  }
+  class DetalleVenta {
+    +string CodigoProducto
+    +int Cantidad
+    +double PrecioUnitario
+  }
+  class RegistroVentas {
+    -ILista~Venta~ ventas
+    +Registrar(Venta) void
+    +IngresoTotal() double
+  }
+  class EstadisticasVentas {
+    <<static>>
+    +ProductosMasVendidos(ILista~Venta~) ILista~VentasDeProducto~
+    +ProductoEstrella(ILista~Venta~) VentasDeProducto
+  }
+}
+Pedido "1" *-- "1..*" DetallePedido
+Pedido --> EstadoPedido
+DetallePedido --> Producto
+GestorPedidos "1" o-- "*" Pedido
+Venta "1" *-- "1..*" DetalleVenta
+RegistroVentas "1" o-- "*" Venta
+EstadisticasVentas ..> Venta
+EstadisticasVentas ..> Ordenador : merge sort
+

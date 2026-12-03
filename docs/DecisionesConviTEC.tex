@@ -1,0 +1,172 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage{amsmath}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{cite}
+\usepackage{url}
+
+\renewcommand{\IEEEkeywordsname}{Palabras clave}
+\addto\captionsspanish{\renewcommand{\tablename}{TABLA}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\cod}[1]{\texttt{\small #1}}
+
+% Tabla de decisiones a una columna: ID | Decisión | Origen
+\newcommand{\tabladec}[3]{%
+  \begin{table}[!t]\caption{#1}\label{#2}\centering\footnotesize
+  \begin{tabularx}{\columnwidth}{@{}p{0.95cm}Yp{1.05cm}@{}}\toprule
+  \textbf{ID} & \textbf{Decisión} & \textbf{Origen}\\\midrule
+  #3
+  \bottomrule\end{tabularx}\end{table}}
+
+\begin{document}
+
+\title{ConviTEC: Registro de Decisiones de Diseño\\
+\large Inventario distribuido y sistema de pedidos}
+
+\author{\IEEEauthorblockN{[Integrante A], [Integrante B], [Integrante C]}
+\IEEEauthorblockA{Escuela de Ingeniería en Computadores\\
+Instituto Tecnológico de Costa Rica\\
+CE1103 Algoritmos y Estructuras de Datos 1 --- Proyecto 2}}
+
+\maketitle
+
+\begin{abstract}
+Este documento registra las decisiones de diseño del sistema ConviTEC, una cadena de cuatro sedes que administran inventario y pedidos de forma independiente y se comunican mediante paso de mensajes con RabbitMQ. Las decisiones provienen de dos fuentes: las respuestas del profesor a las ambigüedades detectadas en el enunciado y los acuerdos del equipo en los puntos que el profesor dejó a criterio del desarrollador. Cada decisión tiene un identificador único (DEC-xx) para trazarla en el código, las pruebas y el documento de diseño. Se describen además los cambios que estas decisiones introducen en el diagrama de clases.
+\end{abstract}
+
+\begin{IEEEkeywords}
+sistemas distribuidos, RabbitMQ, árbol AVL, algoritmo de Dijkstra, reservas, decisiones de diseño
+\end{IEEEkeywords}
+
+\section{Introducción}
+El enunciado del Proyecto 2 \cite{enunciado} deja abiertos varios aspectos que afectan la arquitectura: el momento en que se descuenta el inventario, el tratamiento de las sedes que no responden, el formato del archivo de rutas y la definición del rendimiento de un pedido, entre otros. El equipo formuló 29 preguntas técnicas al profesor \cite{respuestas}; las respuestas y los acuerdos posteriores del equipo se consolidan aquí.
+
+En las tablas, la columna \emph{Origen} indica la fuente de cada decisión: \emph{Prof.\ n} corresponde a la respuesta n del profesor (numeración de la lista original de preguntas), \emph{Equipo} a un acuerdo del grupo en un punto definido por el desarrollador, y \emph{Diseño} a una corrección derivada del análisis del diagrama UML.
+
+\section{Restricciones tecnológicas}
+El requisito no funcional 6 prohíbe las colecciones nativas y las bibliotecas que provean estructuras equivalentes, y el requisito 9 prohíbe los métodos de ordenamiento del lenguaje \cite{enunciado}. La Tabla~\ref{tab:tec} resume el alcance permitido de las bibliotecas externas. Como pidió el profesor, el uso de una biblioteca de JSON se registra como requisito no funcional del proyecto.
+
+\tabladec{Uso de bibliotecas externas}{tab:tec}{
+DEC-01 & Se permite System.Text.Json para leer y escribir JSON. Se deserializa a arreglos \cod{T[]} y el resultado se convierte de inmediato a estructuras propias. & Prof.\ 2\\
+DEC-02 & Se permiten RabbitMQ.Client y ASP.NET Core aunque usen colecciones nativas internamente; la lógica del sistema no las utiliza. & Prof.\ 3\\
+DEC-03 & Se permiten \cod{string.Split}, \cod{StringBuilder} y LINQ fuera de colecciones. Sigue prohibido LINQ sobre colecciones y todo ordenamiento nativo. & Prof.\ 30\\
+}
+
+\section{Gestión de pedidos y reservas}
+
+\subsection{Protocolo de un pedido}
+Un pedido registrado en la sede receptora sigue estos pasos:
+{\raggedright\begin{enumerate}
+\item Se valida el destino con Dijkstra: debe existir, ser alcanzable y no ser el vértice de una sede. Si falla, el pedido se rechaza sin enviar mensajes.
+\item Se asigna cada línea a una o varias sedes proveedoras, primero la local y luego las demás de mayor a menor disponibilidad.
+\item Se reserva localmente o se envía \cod{SolicitudReserva}; la API responde \cod{PENDIENTE}.
+\item Si todas las reservas se aceptan, se envía \cod{ConfirmacionPedido}, cada sede descuenta su inventario y el pedido pasa a \cod{PENDIENTE\_ENTREGA}.
+\item Si una reserva se rechaza o vence el tiempo de espera, se cancela el pedido completo y se envía \cod{LiberacionReserva} a las sedes que aceptaron.
+\end{enumerate}}
+
+\subsection{Tiempos de espera}
+El profesor indicó que no se debe esperar más de un minuto. El solicitante espera como máximo $t_s = 30$\,s y el proveedor mantiene la reserva $t_r = 60$\,s. Como $t_r > t_s$, una confirmación enviada dentro del plazo del solicitante siempre encuentra la reserva activa, lo que elimina la condición de carrera entre la expiración y la confirmación.
+
+\tabladec{Pedidos y reservas}{tab:ped}{
+DEC-04 & La ruta se valida antes de reservar. Un destino inexistente, inalcanzable o que sea una sede se rechaza de inmediato. & Prof.\ 9, 23\\
+DEC-05 & Una misma línea de producto puede dividirse entre varias sedes, porque el producto se trata como global. & Prof.\ 6\\
+DEC-06 & Sede proveedora: primero la local; luego las demás, de mayor a menor stock disponible (menos mensajes y menos división). & Equipo\\
+DEC-07 & El inventario se descuenta al confirmar el pedido (reservas aceptadas y ruta validada). La venta se registra al entregar. & Prof.\ 5\\
+DEC-08 & Si cualquier reserva se rechaza, se cancela el pedido completo y se liberan las demás. & Equipo\\
+DEC-09 & Tiempo de espera del solicitante: 30\,s. Vigencia de la reserva en el proveedor: 60\,s. & Prof.\ 4\\
+DEC-10 & Si llega una aceptación tardía para un pedido ya rechazado, se envía \cod{LiberacionReserva} automáticamente. & Equipo\\
+DEC-11 & La API responde \cod{PENDIENTE} y el frontend consulta el estado del pedido hasta un máximo de 30\,s. & Equipo\\
+DEC-12 & Los pedidos rechazados no se guardan en el historial; solo se informa el motivo. & Prof.\ 22\\
+DEC-13 & Estados del pedido: \cod{PENDIENTE\_RESERVA}, \cod{PENDIENTE\_ENTREGA} y \cod{ENTREGADO}. & Prof.\ 28\\
+DEC-14 & Al reiniciar una sede, los pedidos en \cod{PENDIENTE\_RESERVA} se rechazan y se liberan sus reservas. & Diseño\\
+DEC-15 & La venta cuenta solo para la sede receptora; la proveedora únicamente rebaja su inventario. & Prof.\ 21\\
+}
+
+\section{Catálogo e inventario}
+Cada sede organiza sus productos en un árbol AVL indexado por código. Como los códigos suelen generarse en orden creciente, un árbol binario de búsqueda sin balanceo degeneraría en una lista con búsquedas $O(n)$; el AVL garantiza $O(\log n)$ en búsqueda, inserción y eliminación \cite{avl}.
+
+\tabladec{Catálogo e inventario}{tab:inv}{
+DEC-16 & Se presenta un catálogo global, pero la lógica maneja catálogo local y global. Se pueden registrar productos nuevos: se difunde \cod{NuevoProducto} y el código lleva prefijo de sede (\cod{SJO-P0001}). & Prof.\ 10\\
+DEC-17 & El árbol AVL indexado por código cumple como estructura jerárquica. & Prof.\ 12\\
+DEC-18 & El precio es global y no varía. & Prof.\ 18, 25\\
+DEC-19 & Cada existencia tiene una versión por sede y producto. Solo la sede dueña la incrementa; las versiones menores o iguales a la guardada se ignoran. & Diseño\\
+}
+
+\section{Distribución y rutas}
+El grafo es no dirigido, ponderado y se implementa con matriz de adyacencia. Dijkstra se ejecuta en $O(V^2)$ con arreglos, adecuado para una matriz \cite{dijkstra}, y se recalcula después de cada entrega desde la ubicación actual.
+
+\tabladec{Distribución y rutas}{tab:rut}{
+DEC-20 & Lo que puede variar en la defensa es el archivo de rutas: ninguna sede, vértice ni ruta se fija en el código. El aislamiento de Liberia se detecta con Dijkstra. & Prof.\ 11\\
+DEC-21 & El archivo de rutas puede venir como lista de rutas o como matriz de adyacencia: \cod{ILectorRutas} con dos implementaciones. El vértice de cada sede se define en la configuración. & Prof.\ 13\\
+DEC-22 & Todas las sedes comparten el mismo grafo (copia local idéntica del archivo). & Prof.\ 29\\
+DEC-23 & Asignación de salida: antes de las 11:00 a la de 11:00; entre 11:00 y 15:00 a la de 15:00; después, a la de 11:00 del día siguiente. & Prof.\ 19\\
+DEC-24 & Las salidas se ejecutan con un botón en la interfaz y un reloj simulado. & Equipo\\
+DEC-25 & Avance paso a paso (``Siguiente entrega'', que recalcula Dijkstra) y opción ``Completar recorrido''. & Equipo\\
+DEC-26 & El recorrido termina en la última entrega; no se suma el regreso a la sede. & Prof.\ 17\\
+DEC-27 & El vehículo tiene capacidad infinita. & Prof.\ 24\\
+DEC-28 & Si dos destinos empatan en tiempo, gana el de menor índice en la matriz. & Prof.\ 27\\
+}
+
+\section{Ventas y estadísticas}
+El profesor definió el rendimiento por ruta y no por pedido individual. Para un recorrido con conjunto de pedidos $P$, donde $M_p$ es el monto del pedido $p$ y $T$ los minutos desde la salida hasta la última entrega:
+\begin{equation}
+R = \frac{\sum_{p \in P} M_p}{T}\quad [\text{colones/min}].
+\end{equation}
+Por DEC-04 ningún destino es una sede y todo peso es positivo, así que $T > 0$ y no existe división entre cero.
+
+\tabladec{Ventas y estadísticas}{tab:est}{
+DEC-29 & El rendimiento se calcula por recorrido con la ecuación (1). ``Peores pedidos'' muestra el recorrido de menor rendimiento junto con sus pedidos. & Prof.\ 16\\
+DEC-30 & Se muestra solo el peor recorrido. En caso de empate, gana el más antiguo. & Prof.\ 26, Equipo\\
+DEC-31 & Producto estrella: unidades vendidas por precio. En caso de empate, gana el código menor. & Prof.\ 25, Equipo\\
+}
+
+\section{Arquitectura y cambios al diagrama}
+El análisis del diagrama original detectó acoplamientos y riesgos de concurrencia. La Tabla~\ref{tab:arq} recoge las correcciones.
+
+\tabladec{Decisiones de arquitectura}{tab:arq}{
+DEC-32 & \cod{GestorMensajes} es un despachador puro; los servicios implementan \cod{IManejadorMensajes}. Se rompe el ciclo con \cod{ServicioPedidos}. & Diseño\\
+DEC-33 & \cod{ServicioInventario} centraliza los cambios de inventario: persiste y difunde cada modificación. & Diseño\\
+DEC-34 & Un único \emph{lock} por sede protege las estructuras propias; \cod{ProgramadorTareas} ejecuta las tareas periódicas. & Diseño\\
+DEC-35 & RabbitMQ: \emph{exchange} tipo \emph{topic}, una cola durable por sede, confirmación manual, mensajes persistentes y deduplicación persistida por \cod{idMensaje}. & Diseño\\
+DEC-36 & Persistencia en archivos JSON con escritura atómica (archivo temporal y reemplazo). & Diseño\\
+}
+
+Los cambios principales en el diagrama de clases son:
+{\raggedright\begin{itemize}
+\item \textbf{Nuevas clases:} \cod{ServicioInventario}, \cod{GestorSalidas}, \cod{RegistroRecorridos}, \cod{ProgramadorTareas}, \cod{IReloj} (con \cod{RelojSistema} y \cod{RelojSimulado}), \cod{IManejadorMensajes}, \cod{ILectorRutas} (dos implementaciones), \cod{NuevoProducto}, \cod{ExistenciaDto}, \cod{SolicitudEntrega} y los DTO de la API.
+\item \textbf{Rendimiento:} pasa de \cod{Venta} a \cod{Recorrido}; \cod{peoresPedidos(n)} se reemplaza por \cod{peorRecorrido()}.
+\item \textbf{Pedidos:} se elimina la relación \cod{Pedido}--\cod{Reserva}; \cod{DetallePedido} guarda el estado de su reserva y \cod{Pedido} el identificador de su salida.
+\item \textbf{Estructuras:} \cod{ILista} agrega \cod{aArreglo()}, \cod{IIndice} agrega \cod{intentarBuscar} y \cod{actualizar}, y \cod{ListaEnlazada} agrega el puntero \cod{fin}.
+\item \textbf{Persistencia:} \cod{IRepositorio} tiene firmas simétricas y guarda también recorridos y mensajes procesados.
+\end{itemize}}
+
+\section{Supuestos internos}
+Los supuestos de la Tabla~\ref{tab:sup} surgieron durante la implementación de las estructuras propias y se registran también en \cod{docs/SUPUESTOS.md}.
+
+\tabladec{Supuestos de las estructuras de datos}{tab:sup}{
+SUP-01 & Las listas y la cola no aceptan \cod{null}: agregar lanza excepción; buscar o eliminar \cod{null} devuelve falso. & Equipo\\
+SUP-02 & Las listas admiten duplicados y \cod{Eliminar} quita solo la primera aparición. La unicidad por clave la garantiza el AVL. & Equipo\\
+}
+
+\section{Conclusión}
+Con estas 36 decisiones y 2 supuestos ya no queda ningún punto abierto que bloquee el diseño. Cada identificador debe citarse en el código, en las pruebas correspondientes y en la sección de validación del documento de diseño (DI4), para demostrar que el sistema final cumple los requerimientos.
+
+\begin{thebibliography}{4}
+\bibitem{enunciado}
+Instituto Tecnológico de Costa Rica, ``Proyecto 2 ConviTEC: inventario distribuido y sistema de pedidos,'' CE1103 Algoritmos y Estructuras de Datos 1, Escuela de Ingeniería en Computadores, 2026.
+
+\bibitem{respuestas}
+Profesor del curso CE1103, ``Respuestas a las preguntas técnicas del Proyecto 2,'' comunicación personal, nov.\ 2026.
+
+\bibitem{avl}
+G. M. Adelson-Velsky y E. M. Landis, ``An algorithm for the organization of information,'' \emph{Soviet Mathematics Doklady}, vol.~3, pp.~1259--1263, 1962.
+
+\bibitem{dijkstra}
+E. W. Dijkstra, ``A note on two problems in connexion with graphs,'' \emph{Numerische Mathematik}, vol.~1, pp.~269--271, 1959.
+\end{thebibliography}
+
+\end{document}

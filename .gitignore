@@ -1,0 +1,13 @@
+# Compilación
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+
+# Datos generados por cada sede al ejecutarse (se recrean desde config/semilla)
+datos/
+
+# Archivos temporales de la persistencia
+*.tmp
+*.corrupto

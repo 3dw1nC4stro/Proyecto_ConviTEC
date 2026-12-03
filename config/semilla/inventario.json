@@ -1,0 +1,122 @@
+[
+  {
+    "sede": "LIB",
+    "codigo": "P001",
+    "cantidad": 15
+  },
+  {
+    "sede": "LIB",
+    "codigo": "P002",
+    "cantidad": 40
+  },
+  {
+    "sede": "LIB",
+    "codigo": "P003",
+    "cantidad": 20
+  },
+  {
+    "sede": "LIB",
+    "codigo": "P005",
+    "cantidad": 10
+  },
+  {
+    "sede": "LIB",
+    "codigo": "P009",
+    "cantidad": 12
+  },
+  {
+    "sede": "ALA",
+    "codigo": "P001",
+    "cantidad": 20
+  },
+  {
+    "sede": "ALA",
+    "codigo": "P002",
+    "cantidad": 50
+  },
+  {
+    "sede": "ALA",
+    "codigo": "P004",
+    "cantidad": 25
+  },
+  {
+    "sede": "ALA",
+    "codigo": "P006",
+    "cantidad": 30
+  },
+  {
+    "sede": "ALA",
+    "codigo": "P007",
+    "cantidad": 18
+  },
+  {
+    "sede": "ALA",
+    "codigo": "P010",
+    "cantidad": 10
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P001",
+    "cantidad": 30
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P002",
+    "cantidad": 60
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P003",
+    "cantidad": 35
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P004",
+    "cantidad": 20
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P005",
+    "cantidad": 15
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P007",
+    "cantidad": 25
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P008",
+    "cantidad": 12
+  },
+  {
+    "sede": "SJO",
+    "codigo": "P010",
+    "cantidad": 20
+  },
+  {
+    "sede": "LIM",
+    "codigo": "P002",
+    "cantidad": 45
+  },
+  {
+    "sede": "LIM",
+    "codigo": "P003",
+    "cantidad": 25
+  },
+  {
+    "sede": "LIM",
+    "codigo": "P006",
+    "cantidad": 20
+  },
+  {
+    "sede": "LIM",
+    "codigo": "P009",
+    "cantidad": 15
+  },
+  {
+    "sede": "LIM",
+    "codigo": "P010",
+    "cantidad": 8
+  }
+]
